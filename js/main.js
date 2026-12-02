@@ -7,7 +7,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   var MAXV=240;
   var S={max:0,dist:0,moving:0,t0:0,last:null,watch:null,run:false,wake:null,demo:null,tick:null,v:0,pts:[],ended:false,al:false,lim:60,lastBeep:0,lastPt:0,fixes:0,lastFix:0,raw:null,sim:false,view:'digital',over:false};
   var motionAlertTimer=null;
-  var VER='SPEEDO v12';
+  var VER='SPEEDO v13';
   // ---- Logging: IndexedDB ring buffer ----
   var LG={db:null,q:[],MAX:6000,fail:false};
   function L(k,d){
@@ -122,7 +122,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     if(v>70){L('fix',{rej:'spike',v:+(v*3.6).toFixed(0),acc:Math.round(acc)});return}                                   // reject spikes above 250 km/h
     if(v<0.8)v=0;                                     // standing-still jitter
     if(v>0&&S.v>0)v=0.65*v+0.35*S.v;                  // light smoothing
-    S.v=v;
+    gxUpdate(v,dt);S.v=v;
     if(dt>3)L('gap',{dt:+dt.toFixed(1)});
     L('fix',{la:+c.latitude.toFixed(5),lo:+c.longitude.toFixed(5),alt:c.altitude!=null?Math.round(c.altitude):null,acc:+acc.toFixed(1),raw:c.speed!=null&&!isNaN(c.speed)?+(c.speed*3.6).toFixed(1):null,v:+(v*3.6).toFixed(1),dt:+dt.toFixed(1),hd:c.heading!=null&&!isNaN(c.heading)?Math.round(c.heading):null,lm:LIM.v,as:E.sm!=null?+E.sm.toFixed(1):null,gr:E.gr!=null?+E.gr.toFixed(1):null,tp:T.state==='ok'?+T.p.toFixed(1):null,tr:T.state==='ok'?+T.r.toFixed(1):null,sim:S.sim?1:0});
     if(v>S.max)S.max=v;
@@ -181,14 +181,14 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     $('demo').textContent='Run simulation';
     clearInterval(S.tick);tiltOff();
     try{if(S.wake)S.wake.release()}catch(e){}
-    S.v=0;
+    S.v=0;GX.a=0;gxDraw();
     $('go').textContent='Start';$('go').className='btn main';
     if(keepMsg!==true){status('GPS off','');$('msg').textContent='Stopped.'}
     render();
   }
   function reset(){
     var wasRunning=S.run;if(wasRunning)window.dispatchEvent(new CustomEvent('speedo:trip-stop',{detail:{timestamp:Date.now(),simulated:S.sim,reason:'reset'}}));
-    saveTrip();S.pts=[];
+    saveTrip();S.pts=[];gxReset();
     E.s=[];E.gr=null;drawElev();
     var was=S.run;S.max=0;S.dist=0;S.moving=0;S.last=null;S.t0=was?Date.now():0;
     $('time').textContent='00:00:00';if(wasRunning)window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0||Date.now(),simulated:S.sim,driver:DRV.name}}));render();
@@ -198,8 +198,32 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   setInterval(function(){
     if(!S.run||S.sim)return;
     var age=S.lastFix?(Date.now()-S.lastFix)/1000:0;
-    if(S.lastFix&&age>6){S.v=0;status('Signal lost','bad');render();if(age>20){L('watch',{watchdog:Math.round(age)});startWatch('watchdog')}}
+    if(S.lastFix&&age>6){S.v=0;GX.a=0;gxDraw();status('Signal lost','bad');render();if(age>20){L('watch',{watchdog:Math.round(age)});startWatch('watchdog')}}
   },2000);
+
+
+  // ---- Acceleration / braking tiles: border fades green -> amber -> red with intensity ----
+  // Thresholds match the event detector: harsh acceleration from 2.5 m/s² (high 3.5), harsh braking from 3 m/s² (high 4.5).
+  var GX={a:0,pa:0,pb:0,FA:3.5,FB:4.5};
+  function gxColour(x,full){var t=Math.max(0,Math.min(1,x/full));return 'hsl('+Math.round(130*(1-t))+',78%,'+Math.round(46-4*t)+'%)'}
+  function gxSet(tile,val,bar,peak,x,full,pk){
+    var c=gxColour(x,full);$(tile).style.setProperty('--gx',c);
+    $(val).textContent=x.toFixed(1);$(bar).style.width=Math.round(Math.min(1,x/full)*100)+'%';$(peak).textContent=pk.toFixed(1);
+  }
+  function gxDraw(){
+    var a=GX.a;
+    gxSet('accT','accv','accb','accp',a>0?a:0,GX.FA,GX.pa);
+    gxSet('brkT','brkv','brkb','brkp',a<0?-a:0,GX.FB,GX.pb);
+  }
+  function gxUpdate(v,dt){
+    if(!(dt>0&&dt<=5)){return}
+    var a=(v-S.v)/dt;if(!isFinite(a))return;
+    a=Math.max(-12,Math.min(12,a));
+    GX.a+=.6*(a-GX.a);if(Math.abs(GX.a)<.05)GX.a=0;
+    if(S.run){if(GX.a>GX.pa)GX.pa=GX.a;if(-GX.a>GX.pb)GX.pb=-GX.a}
+    gxDraw();
+  }
+  function gxReset(){GX.a=0;GX.pa=0;GX.pb=0;gxDraw()}
 
   // ---- Trips, export, speed alert ----
   var TK='speedo.trips',TH='speedo.alert',AC=null;
@@ -421,7 +445,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     var rg=Math.max(hi-lo,15);lo=(hi+lo)/2-rg/2;                              // flat roads stay flat (min 15 m range)
     var q=pts.map(function(p){return [264-(D-p.d)/E.W*264,92-(p.a-lo)/rg*74]});
     var d=bez(q),l=q[q.length-1],f=q[0];
-    $('pl2').setAttribute('d',d);$('amax').textContent=Math.round(lo+rg)+' m';$('amin').textContent=Math.round(lo)+' m';
+    $('pl2').setAttribute('d',d);$('amax').textContent=Math.round(lo+rg)+' m';$('amin').textContent=Math.round(lo);
     $('pf').setAttribute('d',d+'L'+l[0].toFixed(1)+' 100L'+f[0].toFixed(1)+' 100Z');
     $('pd').setAttribute('d','M'+l[0].toFixed(1)+' '+l[1].toFixed(1)+'L'+l[0].toFixed(1)+' '+l[1].toFixed(1));
   }
@@ -697,6 +721,21 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   function closeScr(id){$(id).classList.remove('open')}
   $('bt').onclick=function(){renderTrips();openScr('scrTrips');window.dispatchEvent(new CustomEvent('speedo:trips-open'))};
   $('bs').onclick=function(){openScr('scrSet')};
+  $('bl').onclick=function(){openScr('scrLog');window.dispatchEvent(new CustomEvent('speedo:log-open'))};
+  $('cl').onclick=function(){closeScr('scrLog')};
+  // ---- Theme: Auto (follows the phone), Day, Night ----
+  var TM='auto';try{TM=localStorage.getItem('speedo.theme')||'auto'}catch(e){}
+  var tmq=window.matchMedia?matchMedia('(prefers-color-scheme: light)'):null;
+  function applyTheme(){
+    var t=TM==='auto'?(tmq&&tmq.matches?'day':'night'):TM;
+    document.documentElement.dataset.theme=t;
+    var tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=t==='day'?'#f4f1ea':'#070809';
+    [].forEach.call($('themes').children,function(b){b.classList.toggle('on',b.dataset.t===TM)});
+    window.dispatchEvent(new CustomEvent('speedo:theme',{detail:t}));
+  }
+  $('themes').onclick=function(e){var b=e.target.closest('button');if(!b)return;TM=b.dataset.t;try{localStorage.setItem('speedo.theme',TM)}catch(x){}applyTheme();L('theme',{t:TM})};
+  if(tmq&&tmq.addEventListener)tmq.addEventListener('change',function(){if(TM==='auto')applyTheme()});
+  applyTheme();
   $('ct').onclick=function(){closeScr('scrTrips')};
   $('cr').onclick=function(){closeScr('scrReport')};
   $('cs').onclick=function(){closeScr('scrSet')};
@@ -734,5 +773,5 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   var framed=false;try{framed=window.self!==window.top}catch(e){framed=true}
   if(framed)$('frame').hidden=false;
   if('serviceWorker' in navigator&&location.protocol==='https:'&&!framed)navigator.serviceWorker.register('sw.js').then(function(){L('sw',{ok:1})}).catch(function(e){L('sw',{ok:0,msg:String(e)})});
-  syncAl();renderTrips();setView(S.view);render();
+  syncAl();renderTrips();setView(S.view);gxDraw();render();
 })();

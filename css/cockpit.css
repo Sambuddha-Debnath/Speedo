@@ -1,0 +1,551 @@
+/* SPEEDO v13 cockpit: Day/Night themes and the CarPlay-style dashboard (instruments + live map).
+   Loaded last, so it overrides the older layout rules in dashboard.css, main.css, responsive.css and tilt-cars.css. */
+
+/* ---------- Themes ---------- */
+:root,
+:root[data-theme="night"] {
+  --bg: #070809;
+  --card: #111315;
+  --card2: #181b1e;
+  --line: #292d31;
+  --text: #f3f5f6;
+  --mute: #a0a5aa;
+  --acc: #b8ff5a;
+  --warn: #ff5964;
+  --amb: #ffcb66;
+  --trk: rgba(255, 255, 255, .10);
+  --on: #08090b;
+  --route: #4c8dff;
+  color-scheme: dark;
+}
+
+:root[data-theme="day"] {
+  --bg: #f4f1ea;
+  --card: #fbfaf6;
+  --card2: #efebe2;
+  --line: #cdc8bc;
+  --text: #111;
+  --mute: #5a5852;
+  --acc: #111;
+  --warn: #d4161a;
+  --amb: #b86e00;
+  --trk: rgba(17, 17, 17, .13);
+  --on: #fff;
+  --route: #1a73e8;
+  color-scheme: light;
+}
+
+.btn.main,
+.seg button.on,
+.btn.tg.on,
+#alert.on {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--on);
+}
+
+.seg,
+input.txt,
+input#lim,
+.report-metric {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.ai-banner,
+.ai-trip-right button,
+.ta button {
+  background: var(--card2);
+  color: var(--text);
+}
+
+.ai-trend span:not(.ai-muted) {
+  background: var(--acc);
+}
+
+.li i {
+  background: var(--line);
+}
+
+/* ---------- Dashboard grid ---------- */
+#dash {
+  display: grid;
+  gap: 10px;
+  margin: 6px 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-areas: "c" "m";
+}
+
+#cluster {
+  grid-area: c;
+  min-height: 0;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.05fr);
+  grid-template-areas:
+    "g g a"
+    "g g t"
+    "x b l";
+}
+
+#mapPane {
+  grid-area: m;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  isolation: isolate;
+}
+
+@media (orientation: landscape) {
+  #dash {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "c m";
+  }
+}
+
+/* ---------- Tiles (clean, flat, like v9) ---------- */
+#cluster .tile {
+  padding: 6px 10px;
+  border-radius: 14px;
+  justify-content: center;
+  overflow: hidden;
+}
+
+#cluster .k {
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+#cluster .v {
+  font-size: clamp(17px, 4vh, 28px);
+  line-height: 1.1;
+}
+
+#cluster .sub {
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Speed gauge */
+#gauge {
+  grid-area: g;
+  min-height: 0;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: none;
+}
+
+#gauge .trk {
+  stroke: var(--trk);
+}
+
+#rz {
+  stroke: var(--warn);
+  stroke-opacity: .35;
+}
+
+#gauge .sign {
+  width: clamp(34px, 7vh, 48px);
+  top: 6px;
+  right: 6px;
+}
+
+#gauge .sign svg circle:first-child {
+  fill: var(--text);
+}
+
+body.over #gauge .sign svg circle:first-child {
+  fill: var(--warn);
+}
+
+/* Altimeter: its own tile, big number over the elevation profile */
+.alti {
+  grid-area: a;
+  position: relative;
+}
+
+.alti .alt {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 62%;
+  pointer-events: none;
+  opacity: .9;
+}
+
+.alti .alt svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.alti .k,
+.alti .v,
+.alti .sub {
+  position: relative;
+  z-index: 1;
+}
+
+#cluster .alti .v {
+  font-size: clamp(20px, 5vh, 34px);
+}
+
+.alti .am {
+  position: static;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--mute);
+}
+
+.alti .am-row {
+  margin-top: 0;
+}
+
+#amin:not(:empty) + #amax:not(:empty)::before {
+  content: "–";
+}
+
+.trip-t {
+  grid-area: t;
+}
+
+/* Acceleration / braking: border goes green -> amber -> red with intensity */
+.gx {
+  --gx: #2fbf4a;
+  border: 2px solid var(--gx) !important;
+  transition: border-color .25s;
+}
+
+#accT {
+  grid-area: x;
+}
+
+#brkT {
+  grid-area: b;
+}
+
+.gbar {
+  height: 5px;
+  margin: 3px 0 1px;
+  border-radius: 3px;
+  background: var(--trk);
+  overflow: hidden;
+}
+
+.gbar i {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--gx);
+  transition: width .25s, background-color .25s;
+}
+
+/* Tilt: compact pair of car diagrams */
+#cluster .att {
+  grid-area: l;
+  flex-direction: column !important;
+  align-items: stretch;
+  gap: 0;
+  padding: 6px 8px !important;
+}
+
+#cluster .att .k {
+  position: static;
+}
+
+#cluster .att .cars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: none;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  align-items: center;
+}
+
+#cluster .att .cc {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+}
+
+#cluster .att .cars svg {
+  flex: none;
+  width: 100%;
+  max-width: 90px;
+  height: clamp(20px, 5.5vh, 40px);
+}
+
+#cluster .att .tc {
+  min-width: 0;
+}
+
+#cluster .att .tc .v {
+  font-size: clamp(14px, 3.2vh, 20px);
+}
+
+#cluster .att .tc .sub {
+  font-size: 9.5px;
+}
+
+#cluster .att .tl {
+  font-size: 10px;
+  color: var(--mute);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#cluster .att #rl {
+  display: none;
+}
+
+/* ---------- Map pane ---------- */
+#liveMap {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--card2);
+}
+
+.leaflet-container {
+  background: var(--card2);
+}
+
+.mchip {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+
+.mchip svg {
+  width: 18px;
+  height: 18px;
+  transition: transform .4s;
+}
+
+#mapPane .map-status {
+  position: absolute;
+  left: 8px;
+  bottom: 6px;
+  right: 56px;
+  z-index: 500;
+  min-height: 0;
+  color: var(--mute);
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  text-shadow: 0 0 3px var(--card), 0 0 3px var(--card);
+}
+
+.mbtns {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mbtn {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  text-decoration: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+}
+
+.mbtn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.mbtn.gm {
+  font: 800 18px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--route);
+}
+
+#mapRecenter.on {
+  color: var(--route);
+  border-color: var(--route);
+}
+
+.leaflet-control-zoom {
+  display: none;
+}
+
+.leaflet-control-attribution {
+  background: transparent !important;
+  color: var(--mute) !important;
+  font-size: 8px !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--mute) !important;
+}
+
+.puck-wrap {
+  border: 0;
+  background: transparent;
+}
+
+.puck {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  transition: transform .4s;
+}
+
+.puck svg {
+  width: 30px;
+  height: 30px;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .45));
+}
+
+/* ---------- Dock bar ---------- */
+.bar {
+  grid-template-columns: 1.3fr repeat(3, minmax(0, 1fr));
+  max-width: 720px;
+  width: 100%;
+  margin: 2px auto 0;
+}
+
+.bar .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.bar .btn svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.bar .btn,
+.bar .btn.main {
+  height: 50px !important;
+}
+
+@media (orientation: landscape) {
+  .bar .btn,
+  .bar .btn.main {
+    height: 44px !important;
+  }
+
+  #msg {
+    height: 13px;
+  }
+}
+
+/* ---------- Trip log screen ---------- */
+.log-day {
+  margin: 4px 0 2px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .3px;
+}
+
+.log-trip {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.log-trip summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.log-trip summary::-webkit-details-marker {
+  display: none;
+}
+
+.log-trip summary span {
+  color: var(--mute);
+  font-size: 12px;
+}
+
+.log-pts {
+  max-height: 50vh;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+
+.log-pts table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-pts th,
+.log-pts td {
+  padding: 4px 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.log-pts th {
+  position: sticky;
+  top: 0;
+  background: var(--card2);
+  color: var(--mute);
+  font-weight: 700;
+}
+
+.log-pts td:first-child,
+.log-pts th:first-child {
+  text-align: left;
+}
+
+.log-pts tr + tr td {
+  border-top: 1px solid var(--line);
+}

@@ -479,7 +479,6 @@ function setup() {
     const button = event.target.closest('[data-show-route]');
     if (!button) return;
     $('scrTrips').classList.remove('open');
-    $('scrMap').classList.add('open');
     window.dispatchEvent(new CustomEvent('speedo:show-trip-route', { detail: selectedSamples }));
   });
   $('reportToGitHub')?.addEventListener('click', () => {
