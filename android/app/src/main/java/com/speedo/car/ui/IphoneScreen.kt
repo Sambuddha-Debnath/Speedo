@@ -93,7 +93,7 @@ fun IphoneScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((key, name) in listOf("notifications" to "Notifications", "setup" to "Setup", "log" to "Log")) {
+                for ((key, name) in listOf("notifications" to "Alerts", "setup" to "Setup", "log" to "Log")) {
                     BigButton(name, if (tab == key) Palette.accent else Palette.panel2, if (tab == key) Palette.onAccent else Palette.text, Modifier.weight(1f)) { tab = key }
                 }
             }
