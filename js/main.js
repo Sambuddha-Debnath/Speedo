@@ -7,7 +7,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   var MAXV=240;
   var S={max:0,dist:0,moving:0,t0:0,last:null,watch:null,run:false,wake:null,demo:null,tick:null,v:0,pts:[],ended:false,al:false,lim:60,lastBeep:0,lastPt:0,fixes:0,lastFix:0,raw:null,sim:false,view:'digital',over:false};
   var motionAlertTimer=null;
-  var VER='SPEEDO v13';
+  var VER='SPEEDO v13.1';
   // ---- Logging: IndexedDB ring buffer ----
   var LG={db:null,q:[],MAX:6000,fail:false};
   function L(k,d){
@@ -264,8 +264,8 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   $('tl').onclick=function(e){
     var b=e.target.closest('button');if(!b)return;
     var id=+b.dataset.id,a=loadTrips(),t=a.filter(function(x){return x.id===id})[0];if(!t)return;
-    if(b.dataset.a==='del'){if(confirm('Delete this trip?')){putTrips(a.filter(function(x){return x.id!==id}));window.dispatchEvent(new CustomEvent('speedo:trip-delete-request',{detail:{tripId:'legacy-'+id}}));renderTrips()}}
-    else if(b.dataset.a==='details')window.dispatchEvent(new CustomEvent('speedo:trip-detail-request',{detail:{tripId:'legacy-'+id}}));
+    if(b.dataset.a==='del'){if(confirm('Delete this trip?')){putTrips(a.filter(function(x){return x.id!==id}));window.dispatchEvent(new CustomEvent('speedo:trip-delete-request',{detail:{tripId:'legacy-'+id,startTime:t.s}}));renderTrips()}}
+    else if(b.dataset.a==='details')window.dispatchEvent(new CustomEvent('speedo:trip-detail-request',{detail:{tripId:'legacy-'+id,startTime:t.s}}));
     else exportTrip(t,b.dataset.a);
   };
 
@@ -723,6 +723,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   $('bs').onclick=function(){openScr('scrSet')};
   $('bl').onclick=function(){openScr('scrLog');window.dispatchEvent(new CustomEvent('speedo:log-open'))};
   $('cl').onclick=function(){closeScr('scrLog')};
+  $('openLog').onclick=function(){closeScr('scrTrips');$('bl').onclick()};
   // ---- Theme: Auto (follows the phone), Day, Night ----
   var TM='auto';try{TM=localStorage.getItem('speedo.theme')||'auto'}catch(e){}
   var tmq=window.matchMedia?matchMedia('(prefers-color-scheme: light)'):null;

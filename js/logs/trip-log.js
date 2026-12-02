@@ -1,6 +1,8 @@
 import { getTrips, getSamples } from '../storage/trip-store.js';
 
 // One local log of every trip, grouped by date, then by trip start time.
+// It combines both on-phone stores: the analytics database (IndexedDB) and the older trip list
+// (localStorage "speedo.trips"). A trip found in both is shown once.
 // Each point has the time, coordinates and altitude (plus speed and GPS accuracy).
 // Everything stays in this phone's IndexedDB; nothing is uploaded.
 
@@ -53,19 +55,46 @@ function table(pts) {
   return `<table><thead><tr><th>Time</th><th>Latitude</th><th>Longitude</th><th>Alt (m)</th><th>km/h</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function legacyTrips() {
+  try { return JSON.parse(localStorage.getItem('speedo.trips') || '[]'); } catch { return []; }
+}
+
+// Every trip on this phone, newest first, each listed once.
+async function allTrips() {
+  let dbTrips = [];
+  try { dbTrips = await getTrips(); } catch (error) { console.error('Analytics trip store unavailable', error); }
+  const list = dbTrips.map(t => ({ ...t, source: 'db' }));
+  for (const t of legacyTrips()) {
+    if (!t || !Array.isArray(t.p)) continue;
+    const dup = list.some(x => x.tripId === `legacy-${t.id}` || Math.abs(x.startTime - t.s) < 3000);
+    if (!dup) list.push({ tripId: `legacy-${t.id}`, startTime: t.s, endTime: t.e, status: 'completed', simulated: !!t.sim, totalSamples: t.p.length, source: 'legacy', legacy: t });
+  }
+  return list.sort((a, b) => b.startTime - a.startTime);
+}
+
+async function tripPoints(trip) {
+  if (trip.source === 'legacy') {
+    // rows: [unix seconds, lat, lon, km/h, altitude or '', accuracy]
+    return trip.legacy.p.map(r => ({ t: Number(r[0]) * 1000, lat: Number(r[1]), lon: Number(r[2]), alt: r[4] === '' ? null : Number(r[4]), kmh: Number(r[3]), acc: Number(r[5]) }))
+      .filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon));
+  }
+  const pts = points(await getSamples(trip.tripId));
+  if (pts.length) return pts;
+  // fall back to the older list if the analytics copy has no points
+  const old = legacyTrips().find(t => Array.isArray(t.p) && Math.abs(t.s - trip.startTime) < 3000);
+  return old ? tripPoints({ source: 'legacy', legacy: old }) : pts;
+}
+
+let cache = [];
+
 async function render() {
   const list = $('logList');
   const stat = $('logStat');
   if (!list) return;
-  let trips;
-  try {
-    trips = await getTrips();
-  } catch (error) {
-    stat.textContent = 'Could not read the trip log on this device.';
-    throw error;
-  }
+  const trips = await allTrips();
+  cache = trips;
   const total = trips.reduce((n, t) => n + (t.totalSamples || 0), 0);
-  stat.textContent = trips.length ? `${trips.length} trips · about ${total} points. Tap a trip to see its points.` : 'No trips yet. Tap Start on the dashboard to record one.';
+  stat.textContent = trips.length ? `One log, ${trips.length} trips · about ${total} points. Tap a trip to see its points.` : 'No trips yet. Tap Start on the dashboard to record one.';
   let html = '';
   let lastDay = '';
   for (const trip of trips) {
@@ -86,7 +115,8 @@ async function expand(details) {
   if (box.dataset.loaded) return;
   box.dataset.loaded = '1';
   try {
-    const pts = points(await getSamples(details.dataset.trip));
+    const trip = cache.find(t => t.tripId === details.dataset.trip);
+    const pts = trip ? await tripPoints(trip) : [];
     const span = details.querySelector('summary span');
     span.textContent = `${pts.length} points · ${distanceKm(pts).toFixed(2)} km · ${altRange(pts)}`;
     box.innerHTML = table(pts);
@@ -97,9 +127,9 @@ async function expand(details) {
 }
 
 async function collect() {
-  const trips = (await getTrips()).slice().sort((a, b) => a.startTime - b.startTime);
+  const trips = (await allTrips()).sort((a, b) => a.startTime - b.startTime);
   const out = [];
-  for (const trip of trips) out.push({ trip, pts: points(await getSamples(trip.tripId)) });
+  for (const trip of trips) out.push({ trip, pts: await tripPoints(trip) });
   return out;
 }
 

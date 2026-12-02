@@ -408,6 +408,10 @@ body.over #gauge .sign svg circle:first-child {
   border-color: var(--route);
 }
 
+:root[data-theme="night"] .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6);
+}
+
 .leaflet-control-zoom {
   display: none;
 }

@@ -287,6 +287,16 @@ function scoreBreakdown(details) {
     + '<p class="ai-muted">Transparent rule-based score. Components that cannot be assessed are left out and the total is rescaled to 100. It is not machine learning or a safety certification.</p>';
 }
 
+// The Trips list uses ids from the older localStorage list ("legacy-<id>"). Trips recorded since the
+// analytics layer was added are stored under their own ids, so match them by start time instead.
+async function resolveTripId(tripId, startTime) {
+  if (!tripId) return null;
+  if (await getTrip(tripId)) return tripId;
+  if (!Number.isFinite(startTime)) return tripId;
+  const match = (await getTrips()).find(trip => Math.abs(trip.startTime - startTime) < 3000);
+  return match ? match.tripId : tripId;
+}
+
 async function openReport(tripId) {
   const [reports, events, samples, trip] = await Promise.all([
     getReports(), getEvents(tripId), getSamples(tripId), getTrip(tripId)
@@ -451,16 +461,16 @@ function setup() {
   });
   window.addEventListener('speedo-ai-ready', renderAnalytics);
   window.addEventListener('speedo:trip-log-updated', renderAnalytics);
-  window.addEventListener('speedo:trip-delete-request', event => {
-    const tripId = event.detail?.tripId;
+  window.addEventListener('speedo:trip-delete-request', async event => {
+    const tripId = await resolveTripId(event.detail?.tripId, event.detail?.startTime);
     if (!tripId) return;
     deleteTripData(tripId).then(renderAnalytics).catch(error => {
       console.error('Unable to delete trip analytics', error);
       window.dispatchEvent(new CustomEvent('speedo:notice', { detail: 'Trip was removed from the log, but its analytics could not be deleted.' }));
     });
   });
-  window.addEventListener('speedo:trip-detail-request', event => {
-    const tripId = event.detail?.tripId;
+  window.addEventListener('speedo:trip-detail-request', async event => {
+    const tripId = await resolveTripId(event.detail?.tripId, event.detail?.startTime);
     if (!tripId) return;
     $('savedTripsList').hidden = true;
     $('tripDetailPanel').hidden = false;
