@@ -1,0 +1,103 @@
+package com.speedo.car.nav
+
+import com.speedo.core.Instructions
+import com.speedo.core.LatLon
+import com.speedo.core.Polyline
+import com.speedo.core.Route
+import com.speedo.core.RouteStep
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+/**
+ * Driving routes from OSRM on OpenStreetMap data: FOSSGIS's public server first, the OSRM
+ * project's demo server as a fallback. Both are free and keyless; keep requests to a minimum.
+ */
+object RouteClient {
+    private val servers = listOf(
+        "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
+        "https://router.project-osrm.org/route/v1/driving/",
+    )
+
+    /** Lanes per step for the turn card, when OSRM gives them: "left", "straight", "right"... */
+    data class Lanes(val stepIndex: Int, val lanes: List<Pair<List<String>, Boolean>>)
+
+    data class Result(val route: Route, val lanes: Map<Int, List<Pair<List<String>, Boolean>>>)
+
+    fun fetch(from: LatLon, to: LatLon, bearing: Double? = null): Result {
+        var last: Exception? = null
+        for (base in servers) {
+            try {
+                return parse(get(url(base, from, to, bearing)))
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: IllegalStateException("No route")
+    }
+
+    private fun url(base: String, from: LatLon, to: LatLon, bearing: Double?): String {
+        val coords = String.format(Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat)
+        val b = bearing?.let { String.format(Locale.US, "&bearings=%d,45;", it.toInt().mod(360)) } ?: ""
+        return "$base$coords?overview=full&geometries=polyline6&steps=true&alternatives=false$b"
+    }
+
+    private fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", "SpeedoCar/0.2 (personal car display)")
+        try {
+            if (c.responseCode !in 200..299) error("Routing failed (HTTP ${c.responseCode})")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun parse(body: String): Result {
+        val json = JSONObject(body)
+        if (json.optString("code") != "Ok") error(json.optString("message", "No route found"))
+        val r = json.getJSONArray("routes").getJSONObject(0)
+        val geometry = Polyline.decode(r.getString("geometry"), 6)
+        val steps = ArrayList<RouteStep>()
+        val lanes = HashMap<Int, List<Pair<List<String>, Boolean>>>()
+        val legs = r.getJSONArray("legs")
+        for (l in 0 until legs.length()) {
+            val arr = legs.getJSONObject(l).getJSONArray("steps")
+            for (i in 0 until arr.length()) {
+                val s = arr.getJSONObject(i)
+                val m = s.getJSONObject("maneuver")
+                val type = m.optString("type")
+                val modifier = m.optString("modifier").ifBlank { null }
+                val road = s.optString("name").ifBlank { s.optString("ref") }
+                val exit = if (m.has("exit")) m.optInt("exit") else null
+                val loc = m.getJSONArray("location")
+                steps += RouteStep(
+                    kind = Instructions.kind(type, modifier),
+                    type = type,
+                    modifier = modifier,
+                    road = road,
+                    exit = exit,
+                    distanceM = s.optDouble("distance", 0.0),
+                    durationS = s.optDouble("duration", 0.0),
+                    location = LatLon(loc.getDouble(1), loc.getDouble(0)),
+                    instruction = Instructions.text(type, modifier, road, exit),
+                )
+                // Lanes are given at the intersection where the maneuver happens.
+                val inters = s.optJSONArray("intersections")
+                val first = inters?.optJSONObject(0)?.optJSONArray("lanes")
+                if (first != null && first.length() > 1) {
+                    lanes[steps.size - 1] = (0 until first.length()).map { k ->
+                        val lane = first.getJSONObject(k)
+                        val ind = lane.optJSONArray("indications")
+                        val list = if (ind == null) emptyList() else (0 until ind.length()).map { ind.getString(it) }
+                        list to lane.optBoolean("valid", false)
+                    }
+                }
+            }
+        }
+        return Result(Route(geometry, r.optDouble("distance"), r.optDouble("duration"), steps), lanes)
+    }
+}

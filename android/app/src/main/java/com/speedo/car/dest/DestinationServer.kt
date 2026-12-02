@@ -12,9 +12,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -130,16 +127,7 @@ class DestinationServer(private val port: Int = PORT) {
         return DestinationParser.parse(j.optString("q").ifBlank { j.optString("url") }.ifBlank { j.optString("text") })
     }
 
-    private fun receive(request: DestinationRequest?): Result<Destination> {
-        if (request == null) return Result.failure(IllegalArgumentException("Nothing to go to: type a place, an address or paste a maps link."))
-        return runCatching { DestinationResolver.resolve(request, Glance.state.value.gps) }
-            .onSuccess {
-                val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())
-                Glance.setDestination(it, "Sent from the iPhone at $time")
-                Glance.log("Destination received: ${it.label()}")
-            }
-            .onFailure { Glance.log("Destination not found: ${it.message}") }
-    }
+    private fun receive(request: DestinationRequest?): Result<Destination> = DestinationIntake.receive(request, "the iPhone")
 
     private fun message(r: Result<Destination>): String =
         r.fold({ "Sent to Speedo: ${it.label()}" }, { it.message ?: "Couldn't find that place" })

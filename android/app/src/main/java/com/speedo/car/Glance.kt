@@ -4,7 +4,9 @@ import android.util.Log
 import com.speedo.core.Destination
 import com.speedo.core.IncomingCall
 import com.speedo.core.NowPlaying
+import com.speedo.car.nav.NavState
 import com.speedo.core.PhoneNotification
+import com.speedo.core.SavedPlaces
 import com.speedo.core.VehicleSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +61,14 @@ data class GlanceState(
     val gps: GpsFix? = null,
     val vehicle: VehicleSnapshot = VehicleSnapshot(),
     val network: NetworkStatus = NetworkStatus(),
+    val nav: NavState? = null,
+    val places: SavedPlaces = SavedPlaces(),
+    val night: Boolean = true,
+    val style: String = "C",
+    val batteryTempC: Float? = null,
+    val speedLimitKmh: Int? = null,
+    val cameraAheadM: Int? = null,
+    val demo: Boolean = false,
 )
 
 object Glance {

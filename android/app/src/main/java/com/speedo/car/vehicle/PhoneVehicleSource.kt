@@ -11,6 +11,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
+import com.speedo.car.Controls
 import com.speedo.car.Glance
 import com.speedo.car.GpsFix
 import com.speedo.car.SpeedoPermissions
@@ -134,6 +135,8 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
             timeMillis = l.time,
         )
         Glance.update { it.copy(gps = fix, vehicle = snap) }
+        Controls.navigator.onFix(fix)
+        Controls.onFix(fix)
         val now = System.currentTimeMillis()
         if (now - lastSave > 30_000) saveTilt()
     }

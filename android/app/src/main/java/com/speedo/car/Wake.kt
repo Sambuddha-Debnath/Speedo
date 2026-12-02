@@ -1,0 +1,27 @@
+package com.speedo.car
+
+import android.content.Context
+import android.content.Intent
+import android.os.PowerManager
+
+/** Brings Speedo to the front with the screen on: when the car powers the phone, or the iPhone says hello. */
+object Wake {
+    fun bringToFront(context: Context, reason: String) {
+        Glance.log("Opening Speedo: $reason")
+        runCatching {
+            val pm = context.getSystemService(PowerManager::class.java)
+            @Suppress("DEPRECATION")
+            val lock = pm.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "speedo:wake",
+            )
+            lock.acquire(10_000)
+        }
+        runCatching {
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+            )
+        }.onFailure { Glance.log("Android blocked opening Speedo from the background; allow \"Display over other apps\" in Settings") }
+    }
+}

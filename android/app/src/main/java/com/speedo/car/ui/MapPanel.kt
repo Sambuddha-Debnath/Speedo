@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.speedo.car.Glance
 import com.speedo.car.SpeedoPermissions
 import com.speedo.core.Destination
+import com.speedo.core.LatLon
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
@@ -27,13 +28,25 @@ import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 
-/** One MapLibre map with its lifecycle, the car's position and the destination pin. */
+/** One MapLibre map with its lifecycle: the car, the destination pin, the route and a replayed track. */
 class MapHolder(context: Context) {
     val view: MapView = MapView(context)
     private var map: MapLibreMap? = null
     private var marker: Marker? = null
     private var destination: Destination? = null
+    private var route: List<LatLon>? = null
+    private var track: List<LatLon>? = null
+    private var navigating = false
+    private var night: Boolean? = null
     private var started = false
     private var resumed = false
     private var destroyed = false
@@ -45,13 +58,9 @@ class MapHolder(context: Context) {
             map = m
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isCompassEnabled = false
-            m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
             m.cameraPosition = CameraPosition.Builder().target(LatLng(12.9716, 77.5946)).zoom(12.0).build()
-            m.setStyle(Style.Builder().fromUri(STYLE_URL)) { style ->
-                enableLocation(m, style)
-                applyDestination(moveCamera = true)
-            }
+            applyStyle(Glance.state.value.night)
         }
     }
 
@@ -67,22 +76,103 @@ class MapHolder(context: Context) {
         destroyed = true
     }
 
+    fun applyStyle(isNight: Boolean) {
+        val m = map ?: return
+        if (night == isNight && m.style != null) return
+        night = isNight
+        locationOn = false
+        marker = null
+        m.setStyle(Style.Builder().fromUri(if (isNight) NIGHT_STYLE else DAY_STYLE)) { style ->
+            style.addSource(GeoJsonSource(ROUTE_SOURCE))
+            style.addSource(GeoJsonSource(TRACK_SOURCE))
+            style.addLayer(
+                LineLayer(TRACK_LAYER, TRACK_SOURCE).withProperties(
+                    PropertyFactory.lineColor("#F2B84B"),
+                    PropertyFactory.lineWidth(5f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
+            style.addLayer(
+                LineLayer(ROUTE_CASING, ROUTE_SOURCE).withProperties(
+                    PropertyFactory.lineColor("#1B3F8F"),
+                    PropertyFactory.lineWidth(11f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
+            style.addLayer(
+                LineLayer(ROUTE_LAYER, ROUTE_SOURCE).withProperties(
+                    PropertyFactory.lineColor("#4C8DFF"),
+                    PropertyFactory.lineWidth(7f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
+            enableLocation(m, style)
+            drawLine(ROUTE_SOURCE, route)
+            drawLine(TRACK_SOURCE, track)
+            applyDestination(moveCamera = route == null && track == null)
+            if (navigating) follow()
+        }
+    }
+
     fun showDestination(d: Destination?) {
         if (d == destination && marker != null) return
         destination = d
-        applyDestination(moveCamera = true)
+        applyDestination(moveCamera = !navigating && track == null)
+    }
+
+    fun showRoute(points: List<LatLon>?, guiding: Boolean) {
+        if (points !== route) {
+            route = points
+            drawLine(ROUTE_SOURCE, points)
+        }
+        if (guiding && !navigating) {
+            navigating = true
+            follow()
+        } else if (!guiding && navigating) {
+            navigating = false
+            map?.animateCamera(CameraUpdateFactory.tiltTo(0.0))
+        }
+    }
+
+    /** A past trip, drawn and framed on the map. */
+    fun showTrack(points: List<LatLon>?) {
+        track = points
+        drawLine(TRACK_SOURCE, points)
+        val m = map ?: return
+        if (points != null && points.size >= 2) {
+            if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.NONE }
+            val b = LatLngBounds.Builder()
+            points.forEach { b.include(LatLng(it.lat, it.lon)) }
+            runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 60)) }
+        }
     }
 
     /** Back to following the car. */
     fun recenter() {
         val m = map ?: return
+        if (navigating) {
+            follow()
+            return
+        }
         if (locationOn) {
             runCatching {
-                m.locationComponent.cameraMode = CameraMode.TRACKING_GPS
+                m.locationComponent.cameraMode = CameraMode.TRACKING
                 m.animateCamera(CameraUpdateFactory.zoomTo(15.0))
             }
         } else {
             Glance.state.value.gps?.let { m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 15.0)) }
+        }
+    }
+
+    private fun follow() {
+        val m = map ?: return
+        if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.TRACKING_GPS }
+        runCatching {
+            m.animateCamera(CameraUpdateFactory.zoomTo(16.5))
+            m.animateCamera(CameraUpdateFactory.tiltTo(45.0))
         }
     }
 
@@ -101,15 +191,24 @@ class MapHolder(context: Context) {
             lc.activateLocationComponent(LocationComponentActivationOptions.builder(view.context, style).build())
             lc.isLocationComponentEnabled = true
             lc.renderMode = RenderMode.GPS
-            lc.cameraMode = if (destination == null) CameraMode.TRACKING_GPS else CameraMode.NONE
+            lc.cameraMode = if (destination == null && track == null) CameraMode.TRACKING else CameraMode.NONE
             locationOn = true
         }.onFailure { Glance.log("Map location failed: ${it.message}") }
+    }
+
+    private fun drawLine(sourceId: String, points: List<LatLon>?) {
+        val source = map?.style?.getSourceAs<GeoJsonSource>(sourceId) ?: return
+        if (points == null || points.size < 2) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
+        } else {
+            source.setGeoJson(Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) })))
+        }
     }
 
     private fun applyDestination(moveCamera: Boolean) {
         val m = map ?: return
         if (m.style == null) return
-        marker?.let { m.removeMarker(it) }
+        marker?.let { runCatching { m.removeMarker(it) } }
         marker = null
         val d = destination ?: return
         val target = LatLng(d.lat, d.lon)
@@ -127,7 +226,13 @@ class MapHolder(context: Context) {
 
     companion object {
         /** OpenFreeMap: free OpenStreetMap vector tiles, no key. */
-        const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+        const val DAY_STYLE = "https://tiles.openfreemap.org/styles/liberty"
+        const val NIGHT_STYLE = "https://tiles.openfreemap.org/styles/dark"
+        private const val ROUTE_SOURCE = "speedo-route"
+        private const val TRACK_SOURCE = "speedo-track"
+        private const val ROUTE_LAYER = "speedo-route-line"
+        private const val ROUTE_CASING = "speedo-route-casing"
+        private const val TRACK_LAYER = "speedo-track-line"
     }
 }
 
@@ -158,8 +263,18 @@ fun rememberMapHolder(): MapHolder {
     return holder
 }
 
+/** The map for live screens: destination, route and day/night follow Speedo's state. */
 @Composable
-fun MapPanel(holder: MapHolder, destination: Destination?, modifier: Modifier = Modifier) {
+fun MapPanel(
+    holder: MapHolder,
+    destination: Destination?,
+    modifier: Modifier = Modifier,
+    route: List<LatLon>? = null,
+    guiding: Boolean = false,
+    night: Boolean = true,
+) {
     AndroidView(factory = { holder.view }, modifier = modifier)
+    LaunchedEffect(night) { holder.applyStyle(night) }
     LaunchedEffect(destination) { holder.showDestination(destination) }
+    LaunchedEffect(route, guiding) { holder.showRoute(route, guiding) }
 }

@@ -1,13 +1,53 @@
 package com.speedo.car
 
 import android.content.Context
+import com.speedo.core.Destination
+import com.speedo.core.SavedPlaces
+import org.json.JSONArray
+import org.json.JSONObject
 
 object Prefs {
     private const val FILE = "speedo"
 
-    fun autostart(context: Context): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean("autostart", true)
+    private fun p(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun setAutostart(context: Context, on: Boolean) =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean("autostart", on).apply()
+    fun autostart(context: Context): Boolean = p(context).getBoolean("autostart", true)
+    fun setAutostart(context: Context, on: Boolean) = p(context).edit().putBoolean("autostart", on).apply()
+
+    fun openOnPower(context: Context): Boolean = p(context).getBoolean("open_on_power", true)
+    fun setOpenOnPower(context: Context, on: Boolean) = p(context).edit().putBoolean("open_on_power", on).apply()
+
+    fun voice(context: Context): Boolean = p(context).getBoolean("voice", true)
+    fun setVoice(context: Context, on: Boolean) = p(context).edit().putBoolean("voice", on).apply()
+
+    fun style(context: Context): String = p(context).getString("style", "C") ?: "C"
+    fun setStyle(context: Context, style: String) = p(context).edit().putString("style", style).apply()
+
+    /** "auto" (sunrise/sunset), "day" or "night". */
+    fun dayNight(context: Context): String = p(context).getString("day_night", "auto") ?: "auto"
+    fun setDayNight(context: Context, mode: String) = p(context).edit().putString("day_night", mode).apply()
+
+    fun places(context: Context): SavedPlaces = runCatching {
+        val j = JSONObject(p(context).getString("places", "{}") ?: "{}")
+        SavedPlaces(
+            home = j.optJSONObject("home")?.let(::dest),
+            work = j.optJSONObject("work")?.let(::dest),
+            favourites = list(j.optJSONArray("favourites")),
+            recents = list(j.optJSONArray("recents")),
+        )
+    }.getOrDefault(SavedPlaces())
+
+    fun savePlaces(context: Context, places: SavedPlaces) {
+        val j = JSONObject()
+        places.home?.let { j.put("home", json(it)) }
+        places.work?.let { j.put("work", json(it)) }
+        j.put("favourites", JSONArray(places.favourites.map(::json)))
+        j.put("recents", JSONArray(places.recents.map(::json)))
+        p(context).edit().putString("places", j.toString()).apply()
+    }
+
+    private fun json(d: Destination) = JSONObject().put("lat", d.lat).put("lon", d.lon).put("name", d.name ?: "")
+    private fun dest(j: JSONObject) = Destination(j.getDouble("lat"), j.getDouble("lon"), j.optString("name").ifBlank { null })
+    private fun list(a: JSONArray?): List<Destination> =
+        if (a == null) emptyList() else (0 until a.length()).mapNotNull { runCatching { dest(a.getJSONObject(it)) }.getOrNull() }
 }

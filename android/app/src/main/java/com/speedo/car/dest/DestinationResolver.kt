@@ -33,13 +33,17 @@ object DestinationResolver {
     }
 
     /** Photon (OpenStreetMap search by Komoot), biased towards where the car is. */
-    fun search(query: String, near: GpsFix?): Destination {
+    fun search(query: String, near: GpsFix?): Destination =
+        searchMany(query, near, 1).firstOrNull() ?: error("No place found for \"$query\"")
+
+    fun searchMany(query: String, near: GpsFix?, limit: Int = 8): List<Destination> {
         val bias = near?.let { String.format(Locale.US, "&lat=%.4f&lon=%.4f", it.lat, it.lon) } ?: ""
-        val url = "https://photon.komoot.io/api/?limit=1&q=" + URLEncoder.encode(query, "UTF-8") + bias
-        val body = get(url)
-        val features = JSONObject(body).optJSONArray("features")
-        if (features == null || features.length() == 0) error("No place found for \"$query\"")
-        val f = features.getJSONObject(0)
+        val url = "https://photon.komoot.io/api/?limit=$limit&q=" + URLEncoder.encode(query, "UTF-8") + bias
+        val features = JSONObject(get(url)).optJSONArray("features") ?: return emptyList()
+        return (0 until features.length()).map { feature(features.getJSONObject(it), query) }
+    }
+
+    private fun feature(f: JSONObject, query: String): Destination {
         val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
         val p = f.optJSONObject("properties") ?: JSONObject()
         val street = listOf(p.optString("street"), p.optString("housenumber")).filter { it.isNotBlank() }.joinToString(" ")
