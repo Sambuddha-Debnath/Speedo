@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import com.speedo.car.link.IphoneLink
 import com.speedo.car.nav.Navigator
+import com.speedo.car.trips.Trips
 import com.speedo.car.vehicle.PhoneVehicleSource
 import com.speedo.core.AmsCommand
 import com.speedo.core.Destination
@@ -32,7 +33,10 @@ object Controls {
 
     fun levelHere() = vehicle?.levelHere()
 
-    fun resetTrip() = vehicle?.resetTrip()
+    fun resetTrip() {
+        Trips.finish()
+        vehicle?.resetTrip()
+    }
 
     /** Starts Speedo's own turn-by-turn to [d] and remembers it as a recent place. */
     fun navigateTo(d: Destination) {

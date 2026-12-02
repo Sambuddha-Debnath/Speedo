@@ -1,6 +1,9 @@
 package com.speedo.car.dest
 
+import com.speedo.car.Controls
 import com.speedo.car.Glance
+import com.speedo.car.Wake
+import com.speedo.core.AmsCommand
 import com.speedo.core.Destination
 import com.speedo.core.DestinationParser
 import com.speedo.core.DestinationRequest
@@ -88,6 +91,13 @@ class DestinationServer(private val port: Int = PORT) {
         return when {
             method == "GET" && (path == "/" || path == "/index.html") -> Triple("200 OK", "text/html", page(null, null))
             method == "GET" && path == "/status" -> Triple("200 OK", "application/json", status())
+            method == "GET" && path == "/setup" -> Triple("200 OK", "text/html", setupPage())
+            path == "/hello" -> {
+                // The iPhone's car automation: bring Speedo up; "play=1" also starts the music.
+                Controls.app.let { Wake.bringToFront(it, "the iPhone said hello") }
+                if (params["play"] == "1") Controls.media(AmsCommand.PLAY)
+                Triple("200 OK", "text/plain", "Speedo is ready")
+            }
             method == "GET" && path == "/go" -> {
                 val result = receive(fromParams(params))
                 if (params["format"] == "text") {
@@ -161,7 +171,36 @@ button{font-size:18px;padding:14px 18px;border:0;border-radius:12px;background:#
 <h1>Send a destination to Speedo</h1>
 <form action="/go" method="get"><input name="q" placeholder="Place, address, or a maps link" value="${esc(if (result?.isSuccess == true) "" else typed.orEmpty())}" autofocus><button>Send</button></form>
 $note$current
-<p class="muted">Tip: Share → Add to Home Screen keeps this page one tap away.</p>
+<p class="muted">Tip: Share → Add to Home Screen keeps this page one tap away. <a href="/setup" style="color:inherit">Set up Siri and the share button</a></p>
+</body></html>"""
+    }
+
+    /** How to set up the iPhone side once: Shortcut, Siri and the car automation. */
+    private fun setupPage(): String {
+        val base = "http://" + (Glance.state.value.network.address ?: "172.20.10.5") + ":$port"
+        return """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Set up Speedo on the iPhone</title><style>
+body{font:17px -apple-system,system-ui;margin:0;padding:18px;background:#0b1114;color:#eaf6f4}
+h1{font-size:24px}h2{font-size:19px;margin-top:26px;color:#2ec4b6}code{background:#1c292f;padding:2px 6px;border-radius:6px;word-break:break-all}
+li{margin:8px 0}.note{color:#8fa6a3;font-size:15px}</style></head><body>
+<h1>Speedo on your iPhone (one-time setup)</h1>
+<p class="note">Speedo's address: <code>$base</code>. Keep Personal Hotspot's "Allow Others to Join" on, and the Realme joins by itself.</p>
+<h2>1. "Send to Speedo" in the share sheet</h2><ol>
+<li>Shortcuts → + → name it <b>Send to Speedo</b>. Tap ⓘ → turn on <b>Show in Share Sheet</b> (accepts URLs and Text).</li>
+<li>Add <b>Get Contents of URL</b>: <code>$base/go?format=text&amp;q=</code> then insert <b>Shortcut Input</b> at the end.</li>
+<li>Add <b>Show Notification</b> with <b>Contents of URL</b>.</li></ol>
+<p>Now in Apple Maps or Google Maps: Share → <b>Send to Speedo</b>. Speedo starts turn-by-turn by itself.</p>
+<h2>2. Siri: "Take me home" and "Send to car"</h2><ol>
+<li>New shortcut named <b>Take me home</b>: Get Contents of URL <code>$base/go?format=text&amp;q=home</code>. Say "Hey Siri, take me home". Same for <code>q=work</code>.</li>
+<li>New shortcut named <b>Send to car</b>: <b>Ask for Input</b> (Text) → Get Contents of URL <code>$base/go?format=text&amp;q=</code> + Provided Input. Say "Hey Siri, send to car", then the place.</li></ol>
+<h2>3. When you get in the car</h2><ol>
+<li>Shortcuts → Automation → + → <b>Bluetooth</b> (the Tiago's stereo) or <b>Driving Focus</b> → Run Immediately.</li>
+<li>Actions: <b>Set Personal Hotspot</b> isn't available to Shortcuts, so leave Allow Others to Join on. Add Get Contents of URL <code>$base/hello?play=1</code> to wake Speedo and start the music.</li></ol>
+<h2>Honest limits</h2><ul class="note">
+<li>iOS can't turn Personal Hotspot on from a Shortcut; leaving "Allow Others to Join" on is enough for the Realme to join.</li>
+<li>Siri can't read the place open on screen; use the share sheet for that.</li>
+<li>Calls stay on the iPhone (or the car's Bluetooth). Speedo shows the caller and Answer/Decline.</li>
+<li>If the address changes, set the Realme's Wi-Fi to a static IP of 172.20.10.5 (router 172.20.10.1, mask 255.255.255.240).</li></ul>
 </body></html>"""
     }
 

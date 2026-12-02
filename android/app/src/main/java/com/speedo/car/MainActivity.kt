@@ -9,7 +9,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.speedo.car.dest.DestinationIntake
 import com.speedo.car.link.LinkService
+import com.speedo.car.ui.HOT_C
+import com.speedo.car.ui.Screen
+import com.speedo.car.ui.Ui
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.speedo.car.ui.SpeedoRoot
 import com.speedo.car.ui.SpeedoTheme
 
@@ -37,6 +45,52 @@ class MainActivity : ComponentActivity() {
         }
         askPermissions()
         LinkService.start(this)
+        handle(intent)
+        lifecycleScope.launch {
+            Glance.state.map { (it.batteryTempC ?: 0f) >= HOT_C }.distinctUntilChanged().collect { hot ->
+                window.attributes = window.attributes.apply { screenBrightness = if (hot) 0.25f else -1f }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
+
+    /**
+     * Places shared or opened from other apps on the Realme (Google Maps "Share" or a maps link),
+     * plus extras used by the emulator tests: screen, demo, search, style, night, message, call.
+     */
+    private fun handle(intent: Intent?) {
+        intent ?: return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT)).joinToString("\n")
+                DestinationIntake.receiveText(text, "Google Maps")
+                Ui.screen = Screen.HOME
+            }
+            Intent.ACTION_VIEW -> intent.dataString?.let {
+                DestinationIntake.receiveText(it, if (it.contains("google")) "Google Maps" else "a maps link")
+                Ui.screen = Screen.HOME
+            }
+        }
+        intent.getStringExtra("style")?.let { Prefs.setStyle(this, it); Health.applyLook(this) }
+        intent.getStringExtra("night")?.let { Prefs.setDayNight(this, it); Health.applyLook(this) }
+        intent.getStringExtra("screen")?.let { name -> Screen.entries.firstOrNull { it.name.equals(name, true) }?.let { Ui.screen = it } }
+        if (intent.hasExtra("search")) Ui.openSearch(intent.getStringExtra("search").orEmpty()) else if (intent.hasExtra("screen")) Ui.searchOpen = false
+        when (intent.getStringExtra("demo")) {
+            "drive" -> Demo.start(intent.getIntExtra("fast", 4))
+            "stop" -> Demo.stop()
+        }
+        when (intent.getStringExtra("show")) {
+            "message" -> Demo.message()
+            "call" -> Demo.call(true)
+            "nocall" -> Demo.call(false)
+            "hot" -> Glance.update { it.copy(batteryTempC = 47.5f) }
+            "clear" -> Glance.update { it.copy(banner = null, call = null) }
+        }
     }
 
     override fun onStart() {

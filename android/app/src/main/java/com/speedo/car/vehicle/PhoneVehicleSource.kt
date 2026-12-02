@@ -12,6 +12,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import com.speedo.car.Controls
+import com.speedo.car.Demo
 import com.speedo.car.Glance
 import com.speedo.car.GpsFix
 import com.speedo.car.SpeedoPermissions
@@ -82,7 +83,10 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
     }
 
     private val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) = onFix(location)
+        override fun onLocationChanged(location: Location) {
+            if (Demo.active) return // the demo drive owns the position
+            onFix(location)
+        }
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {
             Glance.log("GPS is off")
@@ -91,6 +95,9 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
         @Deprecated("Deprecated in Android")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     }
+
+    /** A simulated fix from the demo drive, through exactly the same logic as real GPS. */
+    fun inject(l: Location) = onFix(l)
 
     private fun onFix(l: Location) {
         val speedKmh = if (l.hasSpeed()) l.speed * 3.6 else null

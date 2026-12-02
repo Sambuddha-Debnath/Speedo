@@ -25,17 +25,33 @@ object RouteClient {
 
     data class Result(val route: Route, val lanes: Map<Int, List<Pair<List<String>, Boolean>>>)
 
+    /** Where the last route is kept, so a dead zone at the start of a drive still has guidance. */
+    @Volatile var cacheFile: java.io.File? = null
+
     fun fetch(from: LatLon, to: LatLon, bearing: Double? = null): Result {
         var last: Exception? = null
         for (base in servers) {
             try {
-                return parse(get(url(base, from, to, bearing)))
+                val body = get(url(base, from, to, bearing))
+                val result = parse(body)
+                runCatching { cacheFile?.writeText(JSONObject().put("lat", to.lat).put("lon", to.lon).put("body", body).toString()) }
+                return result
             } catch (e: Exception) {
                 last = e
             }
         }
+        cached(to)?.let {
+            com.speedo.car.Glance.log("No internet for routing: using the saved route")
+            return it
+        }
         throw last ?: IllegalStateException("No route")
     }
+
+    private fun cached(to: LatLon): Result? = runCatching {
+        val j = JSONObject(cacheFile?.readText() ?: return null)
+        val d = com.speedo.core.GpsVehicleEstimator.haversineKm(j.getDouble("lat"), j.getDouble("lon"), to.lat, to.lon)
+        if (d > 0.1) null else parse(j.getString("body"))
+    }.getOrNull()
 
     private fun url(base: String, from: LatLon, to: LatLon, bearing: Double?): String {
         val coords = String.format(Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat)

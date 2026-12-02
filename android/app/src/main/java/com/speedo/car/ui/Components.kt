@@ -59,8 +59,8 @@ fun Panel(modifier: Modifier = Modifier, padding: Dp = 14.dp, content: @Composab
 }
 
 @Composable
-fun Label(text: String, color: Color = Palette.muted, size: TextUnit = 13.sp) =
-    Text(text.uppercase(), color = color, fontSize = size, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+fun Label(text: String, color: Color = Palette.muted, size: TextUnit = 13.sp, modifier: Modifier = Modifier) =
+    Text(text.uppercase(), color = color, fontSize = size, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = modifier)
 
 @Composable
 fun BigButton(text: String, color: Color = Palette.panel2, textColor: Color = Palette.text, modifier: Modifier = Modifier, onClick: () -> Unit) {

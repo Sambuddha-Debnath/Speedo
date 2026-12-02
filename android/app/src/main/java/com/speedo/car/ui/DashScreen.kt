@@ -38,24 +38,37 @@ fun DashScreen(state: GlanceState, widgets: WidgetBoard) {
     val map = rememberMapHolder()
     var editing by remember { mutableStateOf(widgets.editing) }
     Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Third 1: map and destination.
+        // Third 1: map with the next turn and arrival time.
         Box(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(18.dp))) {
-            MapPanel(map, state.destination, Modifier.fillMaxSize())
-            state.destination?.let {
-                Panel(Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max = 260.dp), padding = 10.dp) {
-                    Label("Going to")
-                    Text(it.label(), color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val nav = state.nav
+            MapPanel(map, state.destination, Modifier.fillMaxSize(), route = nav?.route?.geometry, guiding = nav != null, night = state.night)
+            if (nav != null) {
+                TurnCard(nav, Modifier.align(Alignment.TopStart).padding(8.dp).fillMaxWidth(), compact = true)
+                EtaBar(nav, Modifier.align(Alignment.BottomStart).padding(8.dp).fillMaxWidth(), compact = true)
+            } else {
+                state.destination?.let {
+                    Panel(Modifier.align(Alignment.TopStart).padding(8.dp).widthIn(max = 260.dp), padding = 10.dp) {
+                        Label("Going to")
+                        Text(it.label(), color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
+                BigButton("Where to?", Palette.accent, Palette.onAccent, Modifier.align(Alignment.BottomStart).padding(8.dp)) { Ui.openSearch() }
             }
         }
         // Third 2: key car numbers (GPS now, OBD later).
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val v = state.vehicle
             Panel(Modifier.weight(1.4f).fillMaxWidth()) {
-                Label("Speed")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label("Speed")
+                    Spacer(Modifier.weight(1f))
+                    state.speedLimitKmh?.let { LimitSign(it, 44.dp) }
+                }
                 Spacer(Modifier.weight(1f))
-                Text(v.speedKmh?.roundToInt()?.toString() ?: "–", color = Palette.text, fontSize = 64.sp, fontWeight = FontWeight.Bold)
+                val over = state.speedLimitKmh != null && (v.speedKmh ?: 0.0) > state.speedLimitKmh + 3
+                Text(v.speedKmh?.roundToInt()?.toString() ?: "–", color = if (over) Palette.bad else Palette.text, fontSize = 64.sp, fontWeight = FontWeight.Bold)
                 Text("km/h", color = Palette.muted, fontSize = 13.sp)
+                CameraAlert(state)
             }
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Mini("Accel", v.accelMps2?.let { String.format(Locale.US, "%.1f", it) } ?: "–", "m/s²", Modifier.weight(1f))

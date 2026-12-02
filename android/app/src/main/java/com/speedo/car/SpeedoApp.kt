@@ -1,7 +1,11 @@
 package com.speedo.car
 
 import android.app.Application
+import com.speedo.car.roads.RoadWatcher
+import com.speedo.car.trips.Trips
+import com.speedo.car.nav.RouteClient
 import org.maplibre.android.MapLibre
+import org.maplibre.android.offline.OfflineManager
 
 class SpeedoApp : Application() {
     override fun onCreate() {
@@ -10,6 +14,17 @@ class SpeedoApp : Application() {
         CrashLog.install(this)
         MapLibre.getInstance(this)
         Glance.update { it.copy(places = Prefs.places(this), style = Prefs.style(this)) }
+        RouteClient.cacheFile = java.io.File(filesDir, "last-route.json")
+        // A bigger map tile cache (200 MB) so roads already seen still draw in dead zones.
+        runCatching {
+            OfflineManager.getInstance(this).setMaximumAmbientCacheSize(200L * 1024 * 1024, null)
+        }.onFailure { Glance.log("Map cache size not set: ${it.message}") }
+        Health.applyLook(this)
+        Health.start(this)
+        Trips.init(this)
+        Controls.fixListeners += { fix -> RoadWatcher.onFix(fix) }
+        Controls.fixListeners += { fix -> Trips.onFix(fix, Glance.state.value.speedLimitKmh) }
+        Controls.fixListeners += { fix -> Health.onFix(this, fix) }
         Glance.log("Speedo ${BuildConfig.VERSION_NAME} started")
     }
 }

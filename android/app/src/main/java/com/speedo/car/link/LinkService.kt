@@ -5,7 +5,9 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -15,7 +17,9 @@ import androidx.core.content.ContextCompat
 import com.speedo.car.Controls
 import com.speedo.car.Glance
 import com.speedo.car.MainActivity
+import com.speedo.car.Prefs
 import com.speedo.car.R
+import com.speedo.car.Wake
 import com.speedo.car.dest.DestinationServer
 import com.speedo.car.vehicle.PhoneVehicleSource
 
@@ -39,6 +43,15 @@ class LinkService : Service() {
         server = DestinationServer().also { it.start() }
         network = NetworkWatcher(this).also { it.start() }
         vehicle = PhoneVehicleSource(this).also { Controls.vehicle = it; it.start() }
+        val filter = IntentFilter(Intent.ACTION_POWER_CONNECTED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(power, filter, Context.RECEIVER_EXPORTED) else registerReceiver(power, filter)
+    }
+
+    /** The car's USB power came on: bring Speedo to the front, like a head unit waking up. */
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (Prefs.openOnPower(context)) Wake.bringToFront(context, "the car powered the phone")
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -54,6 +67,7 @@ class LinkService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(power) }
         link?.stop()
         server?.stop()
         network?.stop()

@@ -112,6 +112,7 @@ class MapHolder(context: Context) {
             enableLocation(m, style)
             drawLine(ROUTE_SOURCE, route)
             drawLine(TRACK_SOURCE, track)
+            frameTrack(track)
             applyDestination(moveCamera = route == null && track == null)
             if (navigating) follow()
         }
@@ -141,6 +142,10 @@ class MapHolder(context: Context) {
     fun showTrack(points: List<LatLon>?) {
         track = points
         drawLine(TRACK_SOURCE, points)
+        frameTrack(points)
+    }
+
+    private fun frameTrack(points: List<LatLon>?) {
         val m = map ?: return
         if (points != null && points.size >= 2) {
             if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.NONE }

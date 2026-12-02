@@ -47,6 +47,14 @@ object Launcher {
 
     fun openWifiSettings(context: Context) = open(context, Intent(Settings.ACTION_WIFI_SETTINGS))
 
+    /** "Display over other apps": lets Speedo open itself when the car powers the phone. */
+    fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun askDrawOverlays(context: Context) = open(
+        context,
+        Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, android.net.Uri.parse("package:${context.packageName}")),
+    )
+
     fun openAppSettings(context: Context) =
         open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
 
