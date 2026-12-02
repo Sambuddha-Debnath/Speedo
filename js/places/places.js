@@ -143,7 +143,6 @@ $('openPlaces')?.addEventListener('click', () => {
   renderPlaces().catch(reportPlaceError);
 });
 $('mapPlaces')?.addEventListener('click', () => {
-  $('scrMap').classList.remove('open');
   $('scrPlaces').classList.add('open');
   renderPlaces().catch(reportPlaceError);
 });
@@ -157,7 +156,6 @@ $('placesList')?.addEventListener('click', async event => {
       const place = (await getPlaces()).find(item => item.placeId === placeId);
       if (place) {
         $('scrPlaces').classList.remove('open');
-        $('scrMap').classList.add('open');
         window.dispatchEvent(new CustomEvent('speedo:place-selected', { detail: place }));
       }
     } else if (button.dataset.placeEdit) await editPlace(placeId);
