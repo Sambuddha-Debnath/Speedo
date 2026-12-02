@@ -27,6 +27,15 @@ object Prefs {
     fun dayNight(context: Context): String = p(context).getString("day_night", "auto") ?: "auto"
     fun setDayNight(context: Context, mode: String) = p(context).edit().putString("day_night", mode).apply()
 
+    fun lastFix(context: Context): com.speedo.core.LatLon? {
+        val p = p(context)
+        if (!p.contains("last_lat")) return null
+        return com.speedo.core.LatLon(p.getFloat("last_lat", 0f).toDouble(), p.getFloat("last_lon", 0f).toDouble())
+    }
+
+    fun setLastFix(context: Context, lat: Double, lon: Double) =
+        p(context).edit().putFloat("last_lat", lat.toFloat()).putFloat("last_lon", lon.toFloat()).apply()
+
     fun places(context: Context): SavedPlaces = runCatching {
         val j = JSONObject(p(context).getString("places", "{}") ?: "{}")
         SavedPlaces(

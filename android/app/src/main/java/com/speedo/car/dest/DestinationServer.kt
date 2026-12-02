@@ -2,6 +2,9 @@ package com.speedo.car.dest
 
 import com.speedo.car.Controls
 import com.speedo.car.Glance
+import com.speedo.car.Here
+import com.speedo.core.GpsVehicleEstimator
+import java.util.Locale
 import com.speedo.car.Wake
 import com.speedo.core.AmsCommand
 import com.speedo.core.Destination
@@ -92,6 +95,7 @@ class DestinationServer(private val port: Int = PORT) {
             method == "GET" && (path == "/" || path == "/index.html") -> Triple("200 OK", "text/html", page(null, null))
             method == "GET" && path == "/status" -> Triple("200 OK", "application/json", status())
             method == "GET" && path == "/setup" -> Triple("200 OK", "text/html", setupPage())
+            method == "GET" && path == "/find" -> Triple("200 OK", "text/html", findPage(params["q"].orEmpty()))
             path == "/hello" -> {
                 // The iPhone's car automation: bring Speedo up; "play=1" also starts the music.
                 Controls.app.let { Wake.bringToFront(it, "the iPhone said hello") }
@@ -166,13 +170,38 @@ h1{font-size:24px;margin:0 0 16px}
 form{display:flex;gap:8px}
 input{flex:1;font-size:18px;padding:14px;border-radius:12px;border:1px solid #2a3240;background:#171c24;color:#f2f4f7}
 button{font-size:18px;padding:14px 18px;border:0;border-radius:12px;background:#4c8dff;color:#fff;font-weight:600}
+.row{display:block;margin:10px 0;padding:16px;border-radius:14px;background:#171c24;color:#f2f4f7;text-decoration:none;font-size:19px}
+.row span{display:block;color:#9aa4b2;font-size:15px;margin-top:4px}
 .ok{color:#3bc47a}.bad{color:#e5484d}.muted{color:#9aa4b2;font-size:15px}
 </style></head><body>
 <h1>Send a destination to Speedo</h1>
-<form action="/go" method="get"><input name="q" placeholder="Place, address, or a maps link" value="${esc(if (result?.isSuccess == true) "" else typed.orEmpty())}" autofocus><button>Send</button></form>
-$note$current
+<form action="/find" method="get"><input name="q" placeholder="Place, address, or a maps link" value="${esc(if (result?.isSuccess == true) "" else typed.orEmpty())}" autofocus><button>Send</button></form>
+<!--results-->$note$current
 <p class="muted">Tip: Share → Add to Home Screen keeps this page one tap away. <a href="/setup" style="color:inherit">Set up Siri and the share button</a></p>
 </body></html>"""
+    }
+
+    /**
+     * The iPhone page's search: a short list of matches near the car, nearest first, so the
+     * driver taps the right one. Maps links and coordinates skip the list and go straight away.
+     */
+    private fun findPage(q: String): String {
+        val request = DestinationParser.parse(q)
+        if (request !is DestinationRequest.Search) return page(receive(request), q)
+        Glance.state.value.places.match(q)?.let { return page(receive(DestinationRequest.Resolved(it)), q) }
+        val here = Here.best()
+        val results = runCatching { DestinationResolver.searchMany(q, Glance.state.value.gps, 6) }
+        val rows = results.getOrNull().orEmpty().joinToString("") { d ->
+            val km = GpsVehicleEstimator.haversineKm(here.lat, here.lon, d.lat, d.lon)
+            val link = String.format(Locale.US, "/go?lat=%.6f&lon=%.6f&name=", d.lat, d.lon) + java.net.URLEncoder.encode(d.label(), "UTF-8")
+            """<a class="row" href="$link"><b>${esc(d.label())}</b><span>${String.format(Locale.US, "%.1f km away", km)}</span></a>"""
+        }
+        val body = when {
+            results.isFailure -> """<p class="bad">Search needs the internet: ${esc(results.exceptionOrNull()?.message ?: "")}</p>"""
+            rows.isEmpty() -> """<p class="bad">Nothing called “${esc(q)}” near the car. Try adding the area, e.g. “${esc(q)}, Indiranagar”.</p>"""
+            else -> """<p class="muted">Tap the right one:</p>$rows"""
+        }
+        return page(null, q).replace("<!--results-->", body)
     }
 
     /** How to set up the iPhone side once: Shortcut, Siri and the car automation. */

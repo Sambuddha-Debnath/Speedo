@@ -52,78 +52,138 @@ private fun compass(deg: Double?): String {
 }
 
 /**
- * Screen 2: the car. Everything Speedo's dashboard shows today: dial with the speed limit and
- * cameras, altimeter with the elevation profile and grade, acceleration and braking with peaks,
- * pitch and roll, heading and the trip. Today from GPS and sensors; OBD fills the engine values later.
+ * Location tab: everything Speedo's dashboard shows from GPS. Dial with the speed limit and
+ * cameras, altitude with the elevation profile and grade, heading and the trip.
  */
 @Composable
-fun CarScreen(state: GlanceState) {
+fun LocationScreen(state: GlanceState) {
     val v = state.vehicle
     val elevation by Trips.elevation.collectAsState()
     val peaks by Trips.peaks.collectAsState()
-    Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Dial.
-        Panel(Modifier.weight(1.15f).fillMaxHeight(), padding = 10.dp) {
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 14.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label("Speed")
                 Spacer(Modifier.weight(1f))
-                Label("${compass(v.headingDeg)} ${f(v.headingDeg)}°", Palette.text)
+                state.speedLimitKmh?.let { LimitSign(it, 52.dp) }
             }
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 SpeedDial(v.speedKmh, state.speedLimitKmh, Modifier.fillMaxHeight().aspectRatio(1f))
-                state.speedLimitKmh?.let { Box(Modifier.align(Alignment.TopEnd)) { LimitSign(it, 50.dp) } }
             }
             CameraAlert(state)
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                 Stat("Top", "${f(v.trip.maxSpeedKmh)} km/h", Modifier.weight(1f))
                 Stat("Average", "${f(v.trip.averageKmh)} km/h", Modifier.weight(1f))
             }
         }
-        // Altimeter and trip.
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Panel(Modifier.weight(1.15f).fillMaxWidth(), padding = 10.dp) {
+        Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Panel(Modifier.weight(1.3f).fillMaxWidth(), padding = 14.dp) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Label("Altitude")
+                    Column {
+                        Label("Altitude")
+                        Text("${f(v.altitudeM)} m", color = Palette.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                    }
                     Spacer(Modifier.weight(1f))
-                    val g = v.gradePct
-                    Text(
-                        g?.let { (if (it >= 0.5) "▲ " else if (it <= -0.5) "▼ " else "") + f(abs(it), 1) + " %" } ?: "– %",
-                        color = if ((g?.let(::abs) ?: 0.0) >= 6) Palette.warn else Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Label("Grade")
+                        val g = v.gradePct
+                        Text(
+                            g?.let { (if (it >= 0.5) "▲ " else if (it <= -0.5) "▼ " else "") + f(abs(it), 1) + " %" } ?: "– %",
+                            color = if ((g?.let(::abs) ?: 0.0) >= 6) Palette.warn else Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                        )
+                    }
                 }
-                Text("${f(v.altitudeM)} m", color = Palette.text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                ElevationProfile(elevation, Modifier.weight(1f).fillMaxWidth())
-                Text("Low ${f(peaks.altMin)} m · High ${f(peaks.altMax)} m", color = Palette.muted, fontSize = 12.sp)
+                ElevationProfile(elevation, Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp))
+                Text("Low ${f(peaks.altMin)} m · High ${f(peaks.altMax)} m", color = Palette.muted, fontSize = 13.sp)
             }
-            TripPanel(v, Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BigTile("Heading", compass(v.headingDeg), "${f(v.headingDeg)}°", Modifier.weight(1f))
+                BigTile("Trip", f(v.trip.distanceKm, 1), "km · ${(v.trip.movingSeconds / 60).roundToInt()} min moving", Modifier.weight(1.3f))
+                BigTile("GPS", state.gps?.accuracy?.let { "±${it.roundToInt()}" } ?: "–", "metres", Modifier.weight(0.9f))
+            }
         }
-        // Forces and attitude.
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Panel(Modifier.fillMaxWidth(), padding = 8.dp) {
-                Label("Forces, m/s²", size = 11.sp)
-                ForceBar("Accel", (v.accelMps2 ?: 0.0).coerceAtLeast(0.0), peaks.accel, 2.5, Palette.good)
-                Spacer(Modifier.height(3.dp))
-                ForceBar("Braking", (-(v.accelMps2 ?: 0.0)).coerceAtLeast(0.0), peaks.brake, 3.0, Palette.bad)
-                Spacer(Modifier.height(3.dp))
-                ForceBar("Corner", v.lateralMps2 ?: 0.0, null, 3.0, Palette.warn)
+    }
+}
+
+/**
+ * OBD tab: the car's own data. Until the ELM327 adapter is set up it uses the phone's sensors:
+ * acceleration, braking and cornering forces, pitch and roll, and harsh-driving counts.
+ */
+@Composable
+fun ObdScreen(state: GlanceState) {
+    val v = state.vehicle
+    val peaks by Trips.peaks.collectAsState()
+    val t = v.trip
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Panel(Modifier.weight(1.1f).fillMaxHeight(), padding = 16.dp) {
+            Label("Forces (m/s²)")
+            Spacer(Modifier.height(10.dp))
+            ForceBar("Acceleration", (v.accelMps2 ?: 0.0).coerceAtLeast(0.0), peaks.accel, 2.5, Palette.good)
+            Spacer(Modifier.height(14.dp))
+            ForceBar("Braking", (-(v.accelMps2 ?: 0.0)).coerceAtLeast(0.0), peaks.brake, 3.0, Palette.bad)
+            Spacer(Modifier.height(14.dp))
+            ForceBar("Cornering", v.lateralMps2 ?: 0.0, null, 3.0, Palette.warn)
+            Spacer(Modifier.weight(1f))
+            Label("Harsh this trip")
+            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Stat("Braking", t.harshBraking.toString(), Modifier.weight(1f))
+                Stat("Accel", t.harshAcceleration.toString(), Modifier.weight(1f))
+                Stat("Corners", t.sharpCorners.toString(), Modifier.weight(1f))
             }
-            Panel(Modifier.weight(1f).fillMaxWidth(), padding = 10.dp) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label("Pitch and roll")
-                    Spacer(Modifier.weight(1f))
-                    if (!v.tiltConfident) Label("learning", Palette.warn, 11.sp)
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TiltCar(v.pitchDeg, side = true, label = "Pitch ${f(v.pitchDeg, 1)}°", modifier = Modifier.weight(1f))
-                    TiltCar(v.rollDeg, side = false, label = "Roll ${f(v.rollDeg, 1)}°", modifier = Modifier.weight(1f))
-                }
-                BigButton("Level here", modifier = Modifier.fillMaxWidth()) { Controls.levelHere() }
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                v.lastEvent?.let { e ->
+                    val what = when (e.type) {
+                        DrivingEventType.HARSH_BRAKING -> "Harsh braking"
+                        DrivingEventType.HARSH_ACCELERATION -> "Harsh acceleration"
+                        DrivingEventType.SHARP_CORNER -> "Sharp corner"
+                    }
+                    Text("Last: $what", color = if (e.high) Palette.bad else Palette.warn, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                } ?: Spacer(Modifier.weight(1f))
+                BigButton("New trip") { Controls.resetTrip() }
             }
+        }
+        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 16.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Pitch and roll")
+                Spacer(Modifier.weight(1f))
+                if (!v.tiltConfident) Label("learning", Palette.warn, 11.sp)
+            }
+            TiltCar(v.pitchDeg, side = true, label = "Pitch ${f(v.pitchDeg, 1)}°", modifier = Modifier.weight(1f).fillMaxWidth())
+            TiltCar(v.rollDeg, side = false, label = "Roll ${f(v.rollDeg, 1)}°", modifier = Modifier.weight(1f).fillMaxWidth())
+            BigButton("Level here", modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Controls.levelHere() }
+        }
+        Panel(Modifier.weight(0.85f).fillMaxHeight(), padding = 16.dp) {
+            Label("Engine")
+            Spacer(Modifier.height(6.dp))
+            EngineRow("RPM", v.rpm, 0, "")
+            EngineRow("Coolant", v.coolantC, 0, "°C")
+            EngineRow("Battery", v.batteryV, 1, "V")
+            EngineRow("Load", v.engineLoadPct, 0, "%")
+            EngineRow("Throttle", v.throttlePct, 0, "%")
+            Spacer(Modifier.weight(1f))
             Text(
-                if (v.source == VehicleDataSource.GPS) "From phone GPS and sensors. RPM, coolant and battery come with the OBD adapter." else "Source: OBD",
-                color = Palette.muted, fontSize = 11.sp,
+                if (v.source == VehicleDataSource.GPS) "Now: phone GPS and motion sensors. Engine values arrive when the ELM327 adapter is set up." else "Source: OBD adapter",
+                color = Palette.muted, fontSize = 13.sp,
             )
         }
+    }
+}
+
+@Composable
+private fun EngineRow(name: String, value: Double?, digits: Int, unit: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
+        Text(name, color = Palette.muted, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(if (value == null) "–" else f(value, digits) + (if (unit.isEmpty()) "" else " $unit"), color = if (value == null) Palette.muted else Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun BigTile(title: String, value: String, unit: String, modifier: Modifier) {
+    Panel(modifier.fillMaxHeight(), padding = 14.dp) {
+        Label(title)
+        Spacer(Modifier.weight(1f))
+        Text(value, color = Palette.text, fontSize = 30.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(unit, color = Palette.muted, fontSize = 13.sp, maxLines = 1)
     }
 }
 
@@ -208,11 +268,11 @@ private fun ElevationProfile(points: List<Pair<Double, Double>>, modifier: Modif
 private fun ForceBar(title: String, value: Double, peak: Double?, harsh: Double, color: Color) {
     val c = Palette.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Label(title, size = 11.sp)
+        Text(title, color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.weight(1f))
-        Text(f(value, 1) + (peak?.let { "  peak ${f(it, 1)}" } ?: ""), color = Palette.text, fontSize = 12.sp, maxLines = 1)
+        Text(f(value, 1) + (peak?.let { "   peak ${f(it, 1)}" } ?: ""), color = Palette.muted, fontSize = 15.sp, maxLines = 1)
     }
-    Canvas(Modifier.fillMaxWidth().height(14.dp).padding(top = 2.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(22.dp).padding(top = 4.dp)) {
         val full = 6.0
         drawRoundRect(c.panel2, size = size, cornerRadius = CornerRadius(7f, 7f))
         val w = (value / full).coerceIn(0.0, 1.0).toFloat() * size.width
@@ -258,38 +318,9 @@ private fun TiltCar(angle: Double?, side: Boolean, label: String, modifier: Modi
 }
 
 @Composable
-private fun TripPanel(v: VehicleSnapshot, modifier: Modifier) {
-    val t = v.trip
-    Panel(modifier, padding = 10.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("This trip")
-            Spacer(Modifier.weight(1f))
-            BigButton("New trip") { Controls.resetTrip() }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Stat("Distance", "${f(t.distanceKm, 1)} km", Modifier.weight(1f))
-            Stat("Moving", "${(t.movingSeconds / 60).roundToInt()} min", Modifier.weight(1f))
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-            Stat("Braking", t.harshBraking.toString(), Modifier.weight(1f))
-            Stat("Accel", t.harshAcceleration.toString(), Modifier.weight(1f))
-            Stat("Corners", t.sharpCorners.toString(), Modifier.weight(1f))
-        }
-        v.lastEvent?.let { e ->
-            val what = when (e.type) {
-                DrivingEventType.HARSH_BRAKING -> "Harsh braking"
-                DrivingEventType.HARSH_ACCELERATION -> "Harsh acceleration"
-                DrivingEventType.SHARP_CORNER -> "Sharp corner"
-            }
-            Text("Last: $what, ${f(abs(e.value), 1)} m/s²", color = if (e.high) Palette.bad else Palette.warn, fontSize = 13.sp)
-        }
-    }
-}
-
-@Composable
 private fun Stat(title: String, value: String, modifier: Modifier) {
     Column(modifier) {
         Text(title, color = Palette.muted, fontSize = 12.sp)
-        Text(value, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(value, color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
     }
 }

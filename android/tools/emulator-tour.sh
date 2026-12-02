@@ -35,8 +35,8 @@ log "First start (night, style C)"
 open --es style C --es night night --es screen home
 shot 01-home-night 20
 
-open --es screen car
-shot 02-car-parked 5
+open --es screen location
+shot 02-location-parked 5
 open --es screen iphone
 shot 03-iphone-link 4
 open --es screen settings
@@ -51,6 +51,7 @@ log "Destination from the iPhone over the hotspot (HTTP on port 8765)"
 adb forward tcp:8765 tcp:8765
 check "server status" curl -sf --max-time 10 http://127.0.0.1:8765/status
 check "setup page" bash -c "curl -sf --max-time 10 http://127.0.0.1:8765/setup | grep -q 'Send to Speedo'"
+check "iPhone search lists nearby matches" bash -c "curl -s --max-time 40 'http://127.0.0.1:8765/find?q=MG%20Road' | tee '$OUT/iphone-find-page.html' | grep -q 'km away'"
 check "send a place by name" bash -c "curl -s --max-time 40 'http://127.0.0.1:8765/go?format=text&q=Cubbon%20Park%20Bengaluru' | tee -a '$REPORT' | grep -qi 'cubbon'"
 shot 06-home-route-from-iphone 12
 adb exec-out screencap -p > /dev/null
@@ -66,10 +67,10 @@ shot 08-home-route-from-geo-link 12
 log "Demo drive: simulated GPS through the real routing, guidance, car logic and trip scoring"
 open --es demo drive --ei fast 3 --es screen home
 shot 09-drive-home-turn-by-turn 25
-open --es screen dash
-shot 10-drive-dash 6
-open --es screen car
-shot 11-drive-car 6
+open --es screen obd
+shot 10-drive-obd 6
+open --es screen location
+shot 11-drive-location 6
 open --es show message --es screen home
 shot 12-iphone-message-banner 1
 open --es show call
@@ -79,14 +80,14 @@ open --es show clear
 log "Styles A/B/C, day and night"
 open --es style A --es night day --es screen home
 shot 14-style-A-day-home 8
-open --es style A --es night night --es screen car
-shot 15-style-A-night-car 4
-open --es style B --es night day --es screen dash
-shot 16-style-B-day-dash 8
+open --es style A --es night night --es screen location
+shot 15-style-A-night-location 4
+open --es style B --es night day --es screen obd
+shot 16-style-B-day-obd 8
 open --es style B --es night night --es screen home
 shot 17-style-B-night-home 8
-open --es style C --es night day --es screen car
-shot 18-style-C-day-car 4
+open --es style C --es night day --es screen location
+shot 18-style-C-day-location 4
 open --es style C --es night auto --es screen home
 
 log "Waiting for the demo drive to arrive and the trip to be scored"
@@ -99,7 +100,7 @@ open --es screen trips
 shot 19-trips-replay-score 10
 open --es screen places
 shot 20-places 4
-open --es show hot --es screen car
+open --es show hot --es screen location
 shot 21-heat-warning 4
 
 log "Crash check"

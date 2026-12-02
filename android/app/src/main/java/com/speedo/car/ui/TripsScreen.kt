@@ -53,7 +53,7 @@ fun TripsScreen(state: GlanceState) {
     val chosen = selected ?: trips.firstOrNull()
     val map = rememberMapHolder()
     val context = LocalContext.current
-    Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(0.9f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Label("Trips (${trips.size})")
             if (trips.isEmpty()) {

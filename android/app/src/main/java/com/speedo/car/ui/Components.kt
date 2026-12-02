@@ -199,6 +199,18 @@ fun NowPlayingCard(np: NowPlaying?, link: LinkStatus, modifier: Modifier = Modif
     }
 }
 
+/** Previous, play/pause and next for the iPhone's player. */
+@Composable
+fun MediaButtons(playing: Boolean) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundControl({ Controls.media(AmsCommand.PREVIOUS_TRACK) }, size = 48.dp) { MediaGlyph(Glyph.PREVIOUS, size = 22.dp) }
+        RoundControl({ Controls.media(AmsCommand.TOGGLE_PLAY_PAUSE) }, size = 52.dp, color = Palette.accent) {
+            MediaGlyph(if (playing) Glyph.PAUSE else Glyph.PLAY, Palette.onAccent, 24.dp)
+        }
+        RoundControl({ Controls.media(AmsCommand.NEXT_TRACK) }, size = 48.dp) { MediaGlyph(Glyph.NEXT, size = 22.dp) }
+    }
+}
+
 /** Incoming call from the iPhone (ANCS). Answer/Decline act on the iPhone; audio stays there. */
 @Composable
 fun CallBanner(call: IncomingCall, modifier: Modifier = Modifier) {

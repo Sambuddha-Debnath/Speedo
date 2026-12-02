@@ -3,6 +3,7 @@ package com.speedo.car.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,14 +28,11 @@ import com.speedo.core.Destination
 fun PlacesScreen(state: GlanceState) {
     val p = state.places
     val current = state.destination
-    Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SavedSlot("Home", p.home, current, onSet = { Controls.setHome(it) })
             SavedSlot("Work", p.work, current, onSet = { Controls.setWork(it) })
-            Panel(Modifier.fillMaxWidth()) {
-                Label("Saying it")
-                Text("From the iPhone: \"Hey Siri, take me home\" or the Send to Speedo share button. On the Realme: Where to?, or share a place from Google Maps.", color = Palette.muted, fontSize = 14.sp)
-            }
+            Spacer(Modifier.weight(1f))
             BigButton("Where to?", Palette.accent, Palette.onAccent, Modifier.fillMaxWidth()) { Ui.openSearch() }
         }
         Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -15,6 +15,7 @@ import com.speedo.car.Controls
 import com.speedo.car.Demo
 import com.speedo.car.Glance
 import com.speedo.car.GpsFix
+import com.speedo.car.Prefs
 import com.speedo.car.SpeedoPermissions
 import com.speedo.core.GpsSample
 import com.speedo.core.GpsVehicleEstimator
@@ -145,7 +146,10 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
         Controls.navigator.onFix(fix)
         Controls.onFix(fix)
         val now = System.currentTimeMillis()
-        if (now - lastSave > 30_000) saveTilt()
+        if (now - lastSave > 30_000) {
+            saveTilt()
+            if (!Demo.active) Prefs.setLastFix(context, l.latitude, l.longitude)
+        }
     }
 
     private val sensorListener = object : SensorEventListener {

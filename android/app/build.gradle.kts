@@ -79,4 +79,5 @@ dependencies {
 
     // Map: MapLibre (BSD-2) with OpenFreeMap vector tiles (no key).
     implementation("org.maplibre.gl:android-sdk:11.8.0")
+    implementation("com.google.zxing:core:3.5.3")
 }

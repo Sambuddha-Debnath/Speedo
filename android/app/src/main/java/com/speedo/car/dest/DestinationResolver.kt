@@ -1,6 +1,9 @@
 package com.speedo.car.dest
 
 import com.speedo.car.GpsFix
+import com.speedo.car.Here
+import com.speedo.core.GpsVehicleEstimator
+import com.speedo.core.LatLon
 import com.speedo.core.Destination
 import com.speedo.core.DestinationParser
 import com.speedo.core.DestinationRequest
@@ -33,14 +36,28 @@ object DestinationResolver {
     }
 
     /** Photon (OpenStreetMap search by Komoot), biased towards where the car is. */
-    fun search(query: String, near: GpsFix?): Destination =
-        searchMany(query, near, 1).firstOrNull() ?: error("No place found for \"$query\"")
+    fun search(query: String, near: GpsFix?): Destination {
+        val d = searchMany(query, near, 5).firstOrNull() ?: error("No place called \"$query\" found near the car")
+        if (Here.kmTo(d.lat, d.lon) > Here.MAX_TRIP_KM) error("Only found \"${d.label()}\", far from the car. Try adding the area, e.g. \"$query, Bengaluru\"")
+        return d
+    }
 
+    /**
+     * Places matching [query], nearest first. Looks within ~130 km of the car first (live GPS,
+     * else the last place Speedo saw), and only further away when nothing nearby matches.
+     */
     fun searchMany(query: String, near: GpsFix?, limit: Int = 8): List<Destination> {
-        val bias = near?.let { String.format(Locale.US, "&lat=%.4f&lon=%.4f", it.lat, it.lon) } ?: ""
-        val url = "https://photon.komoot.io/api/?limit=$limit&q=" + URLEncoder.encode(query, "UTF-8") + bias
-        val features = JSONObject(get(url)).optJSONArray("features") ?: return emptyList()
-        return (0 until features.length()).map { feature(features.getJSONObject(it), query) }
+        val c = near?.let { LatLon(it.lat, it.lon) } ?: Here.best()
+        val q = URLEncoder.encode(query, "UTF-8")
+        val bias = String.format(Locale.US, "&lat=%.4f&lon=%.4f&location_bias_scale=0.5", c.lat, c.lon)
+        val box = String.format(Locale.US, "&bbox=%.4f,%.4f,%.4f,%.4f", c.lon - 1.2, c.lat - 1.2, c.lon + 1.2, c.lat + 1.2)
+        fun fetch(extra: String): List<Destination> {
+            val features = JSONObject(get("https://photon.komoot.io/api/?limit=$limit&q=$q$bias$extra")).optJSONArray("features") ?: return emptyList()
+            return (0 until features.length()).map { feature(features.getJSONObject(it), query) }
+        }
+        val nearby = fetch(box)
+        val found = nearby.ifEmpty { fetch("") }
+        return found.sortedBy { GpsVehicleEstimator.haversineKm(c.lat, c.lon, it.lat, it.lon) }
     }
 
     private fun feature(f: JSONObject, query: String): Destination {

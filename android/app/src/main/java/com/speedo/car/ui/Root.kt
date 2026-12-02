@@ -38,7 +38,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class Screen(val label: String) {
-    HOME("Home"), CAR("Car"), DASH("Dash"), TRIPS("Trips"), PLACES("Places"), IPHONE("iPhone"), SETTINGS("Settings")
+    HOME("Home"), LOCATION("Location"), OBD("OBD"), TRIPS("Trips"), PLACES("Places"), IPHONE("iPhone"), SETTINGS("Settings")
 }
 
 /** Which screen is showing and whether "Where to?" is open. Intents can change these too. */
@@ -62,8 +62,8 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
             Crossfade(Ui.screen, label = "screen") { screen ->
                 when (screen) {
                     Screen.HOME -> HomeScreen(state)
-                    Screen.CAR -> CarScreen(state)
-                    Screen.DASH -> DashScreen(state, widgets)
+                    Screen.LOCATION -> LocationScreen(state)
+                    Screen.OBD -> ObdScreen(state)
                     Screen.TRIPS -> TripsScreen(state)
                     Screen.PLACES -> PlacesScreen(state)
                     Screen.IPHONE -> IphoneScreen(state, onRequestPermissions)
@@ -98,8 +98,8 @@ const val HOT_C = 45f
 private fun Rail(current: Screen, linkDot: Color, demo: Boolean, onSelect: (Screen) -> Unit) {
     val now = rememberNow(10_000)
     Column(
-        Modifier.width(92.dp).fillMaxHeight().background(Palette.bg).padding(vertical = 6.dp, horizontal = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        Modifier.width(100.dp).fillMaxHeight().background(Palette.bg).padding(vertical = 8.dp, horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -117,7 +117,7 @@ private fun Rail(current: Screen, linkDot: Color, demo: Boolean, onSelect: (Scre
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Text(s.label, color = if (selected) Palette.accent else Palette.muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(s.label, color = if (selected) Palette.accent else Palette.muted, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 if (s == Screen.IPHONE) {
                     Spacer(Modifier.width(4.dp))
                     StatusDot(linkDot, 8.dp)

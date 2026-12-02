@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import com.speedo.car.Controls
 import com.speedo.car.Glance
+import com.speedo.car.Here
 import com.speedo.core.Destination
 import com.speedo.core.DestinationParser
 import com.speedo.core.DestinationRequest
@@ -45,6 +46,14 @@ object DestinationIntake {
 
     fun start(d: Destination, source: String) {
         val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+        val km = Here.kmTo(d.lat, d.lon)
+        if (km > Here.MAX_TRIP_KM) {
+            main.post {
+                Glance.setDestination(d, "From $source: ${km.toInt()} km away, so not starting a route. Check the place.")
+                Glance.log("Ignored a destination ${km.toInt()} km away: ${d.label()}")
+            }
+            return
+        }
         main.post {
             Glance.setDestination(d, "From $source at $time")
             Glance.log("Destination from $source: ${d.label()}")
