@@ -1,6 +1,5 @@
 package com.speedo.car.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -71,7 +70,7 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
                     Screen.SETTINGS -> SettingsScreen(state, onRequestPermissions)
                 }
             }
-            AnimatedVisibility(Ui.searchOpen, enter = fadeIn() + slideInVertically { it / 6 }, exit = fadeOut() + slideOutVertically { it / 6 }) {
+            androidx.compose.animation.AnimatedVisibility(visible = Ui.searchOpen, enter = fadeIn() + slideInVertically { it / 6 }, exit = fadeOut() + slideOutVertically { it / 6 }) {
                 SearchPanel(state, Ui.searchQuery) { Ui.searchOpen = false }
             }
             val call = state.call

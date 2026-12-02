@@ -39,6 +39,12 @@ jobs:
           set -o pipefail
           ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug 2>&1 | tee build.log
 
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: speedo-car-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
       - name: Report build errors
         if: failure()
         run: |
@@ -62,3 +68,56 @@ jobs:
           gh release upload speedo-apk-latest speedo-car.apk --clobber
           gh release edit speedo-apk-latest --notes "$notes"
           echo "::notice title=APK published::https://github.com/${GITHUB_REPOSITORY}/releases/download/speedo-apk-latest/speedo-car.apk"
+
+  # Runs the APK on an Android emulator sized like the Realme X2 Pro, drives every screen and flow
+  # (including a simulated drive), and publishes the screenshots next to the APK.
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: speedo-car-apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Emulator tour
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          disable-animations: false
+          script: bash android/tools/emulator-tour.sh app-debug.apk shots
+
+      - name: Report the tour
+        if: always()
+        run: |
+          if [ -f shots/tour-report.txt ]; then
+            msg=$(grep -E '^== (PASS|FAIL)' shots/tour-report.txt | sed -e 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+            echo "::notice title=Emulator tour::${msg}"
+          fi
+
+      - name: Publish screenshots
+        if: always() && github.ref == 'refs/heads/speedo-apk'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls shots || exit 0
+          if ! gh release view speedo-apk-screens >/dev/null 2>&1; then
+            gh release create speedo-apk-screens --prerelease --target "${GITHUB_SHA}" \
+              --title "Speedo APK emulator screenshots" --notes "Screenshots from the emulator tour."
+          fi
+          zip -qr speedo-screens.zip shots
+          gh release upload speedo-apk-screens speedo-screens.zip --clobber
+          gh release edit speedo-apk-screens --notes "Emulator tour of build ${GITHUB_RUN_NUMBER} (commit ${GITHUB_SHA::7})."

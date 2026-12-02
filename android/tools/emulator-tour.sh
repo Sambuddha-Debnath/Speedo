@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Installs Speedo on the CI emulator, drives every screen and flow, and saves screenshots to shots/.
+# Runs inside reactivecircus/android-emulator-runner on GitHub Actions.
+set -u
+APK="${1:-speedo-car.apk}"
+OUT="${2:-shots}"
+PKG=com.speedo.car
+ACT=$PKG/.MainActivity
+mkdir -p "$OUT"
+REPORT="$OUT/tour-report.txt"
+: > "$REPORT"
+
+log() { echo "== $*" | tee -a "$REPORT"; }
+shot() { sleep "${2:-3}"; adb exec-out screencap -p > "$OUT/$1.png"; log "screenshot $1"; }
+open() { adb shell am start -n "$ACT" "$@" >/dev/null; }
+check() { # name, command...; records pass/fail
+  local name="$1"; shift
+  if "$@" >>"$REPORT" 2>&1; then log "PASS $name"; else log "FAIL $name"; fi
+}
+
+log "Device: $(adb shell getprop ro.product.model) API $(adb shell getprop ro.build.version.sdk)"
+# Realme X2 Pro: 1080x2400 at 420 dpi = 914 x 411 dp in landscape.
+adb shell wm size 1080x2400
+adb shell wm density 420
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+adb shell settings put global window_animation_scale 0.5
+
+check "install" adb install -r -g "$APK"
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell dumpsys deviceidle whitelist +$PKG >/dev/null
+adb emu geo fix 77.6060 12.9756 905
+sleep 2
+
+log "First start (night, style C)"
+open --es style C --es night night --es screen home
+shot 01-home-night 20
+
+open --es screen car
+shot 02-car-parked 5
+open --es screen iphone
+shot 03-iphone-link 4
+open --es screen settings
+shot 04-settings 4
+
+log "Where to? search (Photon)"
+open --es screen home --es search "Cubbon Park"
+shot 05-search-results 10
+open --es screen home
+
+log "Destination from the iPhone over the hotspot (HTTP on port 8765)"
+adb forward tcp:8765 tcp:8765
+check "server status" curl -sf --max-time 10 http://127.0.0.1:8765/status
+check "setup page" bash -c "curl -sf --max-time 10 http://127.0.0.1:8765/setup | grep -q 'Send to Speedo'"
+check "send a place by name" bash -c "curl -s --max-time 40 'http://127.0.0.1:8765/go?format=text&q=Cubbon%20Park%20Bengaluru' | tee -a '$REPORT' | grep -qi 'cubbon'"
+shot 06-home-route-from-iphone 12
+adb exec-out screencap -p > /dev/null
+curl -s --max-time 10 "http://127.0.0.1:8765/" > "$OUT/iphone-safari-page.html"
+
+log "Google Maps on the Realme: Share -> Speedo"
+adb shell am start -a android.intent.action.SEND -t text/plain \
+  --es android.intent.extra.TEXT "'Lalbagh Botanical Garden https://maps.google.com/?q=12.9507,77.5848'" -n "$ACT" >/dev/null
+shot 07-home-route-from-google-maps-share 12
+adb shell am start -a android.intent.action.VIEW -d "geo:12.9716,77.5946?q=12.9716,77.5946(Vidhana%20Soudha)" -n "$ACT" >/dev/null
+shot 08-home-route-from-geo-link 12
+
+log "Demo drive: simulated GPS through the real routing, guidance, car logic and trip scoring"
+open --es demo drive --ei fast 3 --es screen home
+shot 09-drive-home-turn-by-turn 25
+open --es screen dash
+shot 10-drive-dash 6
+open --es screen car
+shot 11-drive-car 6
+open --es show message --es screen home
+shot 12-iphone-message-banner 1
+open --es show call
+shot 13-iphone-incoming-call 2
+open --es show clear
+
+log "Styles A/B/C, day and night"
+open --es style A --es night day --es screen home
+shot 14-style-A-day-home 8
+open --es style A --es night night --es screen car
+shot 15-style-A-night-car 4
+open --es style B --es night day --es screen dash
+shot 16-style-B-day-dash 8
+open --es style B --es night night --es screen home
+shot 17-style-B-night-home 8
+open --es style C --es night day --es screen car
+shot 18-style-C-day-car 4
+open --es style C --es night auto --es screen home
+
+log "Waiting for the demo drive to arrive and the trip to be scored"
+for i in $(seq 1 40); do
+  if adb logcat -d -s Speedo | grep -q "Trip saved"; then break; fi
+  sleep 5
+done
+adb logcat -d -s Speedo | grep -E "Trip saved|Route:|arrived|Speed camera|Rerouting" | tee -a "$REPORT"
+open --es screen trips
+shot 19-trips-replay-score 10
+open --es screen places
+shot 20-places 4
+open --es show hot --es screen car
+shot 21-heat-warning 4
+
+log "Crash check"
+if adb logcat -d -b crash | grep -q "$PKG"; then log "FAIL no crashes"; adb logcat -d -b crash >> "$REPORT"; else log "PASS no crashes"; fi
+adb logcat -d -s Speedo > "$OUT/speedo-log.txt"
+adb shell run-as $PKG cat files/last-crash.txt >> "$REPORT" 2>/dev/null || true
+log "Done"
