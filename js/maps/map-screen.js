@@ -2,15 +2,12 @@ import { getPlaces } from '../places/places.js';
 import { getSamples } from '../storage/trip-store.js';
 
 // Live map on the dashboard (CarPlay-style). Leaflet is bundled in vendor/leaflet.
-// Tiles: CARTO "Voyager" (day) and "Dark Matter" (night), built on OpenStreetMap data.
-// They look close to Google Maps and need no API key. The G button opens the real Google Maps app.
+// Tiles: OpenStreetMap's standard map (no API key). At night the same tiles are darkened with a CSS filter.
+// The G button opens the real Google Maps app.
 
 const $ = id => document.getElementById(id);
-const TILES = {
-  day: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-  night: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-};
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
 const MAX_ROUTE_POINTS = 5000;
 
 let map = null;
@@ -50,11 +47,9 @@ function escapeHtml(value) {
 
 function setTiles() {
   if (!map) return;
-  const wanted = theme();
-  if (wanted === tileTheme) return;
-  tileTheme = wanted;
-  if (tiles) tiles.remove();
-  tiles = window.L.tileLayer(TILES[wanted], { maxZoom: 19, subdomains: 'abcd', attribution: ATTRIBUTION, detectRetina: true });
+  tileTheme = theme();
+  if (tiles) return;
+  tiles = window.L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION });
   tiles.on('tileerror', () => setStatus(navigator.onLine ? 'Some map tiles could not load.' : 'Offline: map tiles unavailable. Your route is still recorded.'));
   tiles.addTo(map);
   tiles.bringToBack();

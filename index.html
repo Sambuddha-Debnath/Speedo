@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Speedo">
-<title>SPEEDO v13 · Driving Dashboard</title>
+<title>SPEEDO v13.1 · Driving Dashboard</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#08090b">
@@ -23,7 +23,7 @@
 </head>
 <body>
 <header>
-  <h1>SPEEDO<small>v13</small></h1>
+  <h1>SPEEDO<small>v13.1</small></h1>
   <div class="lights">
     <span class="li" id="lgps"><i></i>GPS</span>
     <span class="li" id="ltilt"><i></i>TILT</span>
@@ -166,7 +166,8 @@
       </label>
       <div id="analyticsResults" role="status" aria-live="polite">Loading saved trip analytics…</div>
     </section>
-    <div class="trip-log-heading"><h3>Trip log</h3><span id="tripLogCount"></span></div>
+    <div class="trip-log-heading"><h3>Saved trips</h3><span id="tripLogCount"></span></div>
+    <button class="btn sm" id="openLog">Full log: every trip with coordinates and altitude</button>
     <div class="trip-panel" id="savedTripsPanel">
       <div class="sb" id="savedTripsList"><div class="tile"><div id="tl"></div></div></div>
       <div class="sb" id="tripDetailPanel" hidden>
