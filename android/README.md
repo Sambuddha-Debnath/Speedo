@@ -36,20 +36,32 @@ If the Realme doesn't appear under Other Devices on the iPhone: install the free
 
 ### Destination from the iPhone
 1. iPhone Safari: open the address shown on Speedo (e.g. `http://172.20.10.3:8765`). Share → **Add to Home Screen**.
-2. Type a place ("Cubbon Park") or paste an Apple/Google Maps link → **Send**.
-3. Speedo **Home** shows the pin and a Destination card. **Navigate** opens Google Maps turn-by-turn for now.
+2. Type a place ("Cubbon Park") or paste an Apple/Google Maps link → **Send**. Speedo starts turn-by-turn with voice straight away.
+3. Open `http://<address>:8765/setup` on the iPhone for the one-time Shortcut, Siri ("take me home", "send to car") and car-automation steps.
 
-Optional Shortcut (share sheet from Apple Maps / Google Maps):
-1. Shortcuts app → New Shortcut → "Show in Share Sheet", accepts URLs and Text.
-2. Add **Get Contents of URL**: `http://<Speedo address>:8765/go?format=text&q=` + **Shortcut Input**.
-3. Add **Show Result**. Name it "Send to Speedo".
+## Test 3: Speedo's own navigation (v0.2)
+- [ ] Home → **Where to?** → type a place (parked) → pick a result → turn card, blue route, ETA and voice.
+- [ ] Above 10 km/h typing is locked; Home, Work, favourites and recents still work.
+- [ ] Google Maps on the Realme: open a place → Share → **Speedo** → navigation starts.
+- [ ] Take a wrong turn → "Rerouting" and a new route within ~15 s.
+- [ ] Plug the Realme into the car's USB → Speedo comes to the front (allow "Display over other apps" in Settings first).
 
-## Test 2: Car screen (GPS logic today)
+## Test 4: Looks, trips and the road (v0.3–v0.5)
+- [ ] Settings → Style A/B/C and Day/Night/Auto recolour every screen and the map.
+- [ ] After a drive and 3 minutes parked (or **New trip**), **Trips** shows it with the driver score and the route replayed; GPX/CSV share works.
+- [ ] Speed-limit sign shows on mapped roads; a speed camera within 600 m ahead shows a yellow alert.
+- [ ] Settings → **Share diagnostics report** produces a text file.
+
+### Demo drive (try everything parked)
+`adb shell am start -n com.speedo.car/.MainActivity --es demo drive` runs a simulated drive (marked DEMO DATA) through the real routing, guidance, car logic and trip scoring.
+
+## Test 2: Car screen (Speedo's GPS logic today)
 - [ ] Speed matches the car's speedometer within a few km/h.
 - [ ] Braking hard shows red on the braking bar and counts in "Harsh braking".
 - [ ] Park on level ground → **Level here**; pitch/roll then follow slopes and turns.
 - [ ] Trip distance, moving time, average and top speed look right after a short drive.
-RPM, coolant and battery say "OBD later": the ELM327 source will fill them without changing the screen.
+- [ ] The dial, limit sign, altitude with the elevation profile, grade, acceleration/braking/cornering bars with peaks, pitch/roll and heading all move.
+RPM, coolant and battery arrive with the ELM327 (v0.6) without changing the screen.
 
 ## Dash widgets
 Dash → **Add** → pick a widget (e.g. Spotify, if installed on the Realme). Allow Speedo to add widgets when asked. **Edit** shows ✕ to remove.
@@ -58,9 +70,9 @@ Dash → **Add** → pick a widget (e.g. Spotify, if installed on the Realme). A
 Settings → **Use Speedo as the home screen** → choose Speedo. Also tap **Allow running in background** so realme UI doesn't stop the iPhone link.
 
 ## Build
-GitHub Actions (`.github/workflows/speedo-apk.yml`) runs `./gradlew :core:test :app:assembleDebug` and publishes the APK. `core` is plain Kotlin (ANCS/AMS parsing, destination parsing, GPS car logic) with JVM unit tests.
+GitHub Actions (`.github/workflows/speedo-apk.yml`) runs `./gradlew :core:test :app:assembleDebug` and publishes the APK. A second job runs it on an Android 14 emulator sized like the Realme (`tools/emulator-tour.sh`), walks every screen and flow, and publishes screenshots as `speedo-screens.zip` on the `speedo-apk-screens` prerelease. `core` is plain Kotlin (ANCS/AMS parsing, destination parsing, GPS car logic) with JVM unit tests.
 
 The APK is signed with a **test key committed in `app/speedo-test.keystore`**, so builds update in place. Swap it for a private key before any public release.
 
 ## Credits
-Widget board adapted from [DiPlay](https://github.com/shihabal3amri/DiPlay) (GPL-3.0). Map © OpenStreetMap contributors, tiles by OpenFreeMap, rendered with MapLibre. Search by Photon (Komoot). ANCS and AMS are Apple's published Bluetooth accessory services; Speedo does not use CarPlay or any Apple authentication.
+Widget board adapted from [DiPlay](https://github.com/shihabal3amri/DiPlay) (GPL-3.0). Map © OpenStreetMap contributors, tiles by OpenFreeMap, rendered with MapLibre. Search by Photon (Komoot). Routing by OSRM (FOSSGIS). Speed limits and cameras from OpenStreetMap via Overpass. ANCS and AMS are Apple's published Bluetooth accessory services; Speedo does not use CarPlay or any Apple authentication.
