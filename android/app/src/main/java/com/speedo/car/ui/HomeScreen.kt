@@ -55,10 +55,10 @@ fun HomeScreen(state: GlanceState) {
             CameraAlert(state)
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SpeedBadge(state.vehicle.speedKmh, state.speedLimitKmh)
-                if (nav != null) EtaBar(nav, Modifier.widthIn(max = 330.dp))
+                if (nav != null) EtaBar(nav, Modifier.widthIn(max = 300.dp), compact = true)
             }
         }
-        NowPlayingCard(state.nowPlaying, state.link, Modifier.align(Alignment.BottomEnd).padding(12.dp).widthIn(max = 340.dp), compact = true)
+        NowPlayingCard(state.nowPlaying, state.link, Modifier.align(Alignment.BottomEnd).padding(12.dp).widthIn(max = 310.dp), compact = true)
     }
 }
 

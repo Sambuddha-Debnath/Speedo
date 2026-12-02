@@ -20,7 +20,6 @@ check() { # name, command...; records pass/fail
 
 log "Device: $(adb shell getprop ro.product.model) API $(adb shell getprop ro.build.version.sdk)"
 # Realme X2 Pro: 1080x2400 at 420 dpi = 914 x 411 dp in landscape.
-adb shell wm size 1080x2400
 adb shell wm density 420
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1

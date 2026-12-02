@@ -155,7 +155,7 @@ fun NowPlayingCard(np: NowPlaying?, link: LinkStatus, modifier: Modifier = Modif
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(np?.player?.ifBlank { null } ?: "Now playing")
             Spacer(Modifier.weight(1f))
-            if (!link.ams) Label("iPhone not linked", Palette.warn, 11.sp)
+            if (!link.ams) Label("not linked", Palette.warn, 11.sp)
         }
         Spacer(Modifier.height(6.dp))
         if (np == null || !np.hasTrack) {

@@ -33,17 +33,36 @@ object RoadWatcher {
         val c = center
         val far = c == null || GpsVehicleEstimator.haversineKm(c.lat, c.lon, here.lat, here.lon) > 0.6
         val now = System.currentTimeMillis()
-        if (far && now - lastAttempt > 20_000 && busy.compareAndSet(false, true)) {
+        if (far && now - lastAttempt > 30_000 && busy.compareAndSet(false, true)) {
             lastAttempt = now
             worker.execute {
                 try { fetch(here) } catch (e: Exception) { Glance.log("Speed limits unavailable: ${e.message}") } finally { busy.set(false) }
             }
         }
-        if (Glance.state.value.demo) return
         val info = RoadRules.lookup(here, fix.bearing?.toDouble()?.takeIf { (fix.speedKmh ?: 0f) > 5 }, ways, cameras)
         if (info.cameraAheadM != null && lastCameraM == null) Glance.log("Speed camera ahead, ${info.cameraAheadM} m")
         lastCameraM = info.cameraAheadM
         Glance.update { it.copy(speedLimitKmh = info.limitKmh, cameraAheadM = info.cameraAheadM) }
+    }
+
+    /** The main Overpass server is often busy; these public mirrors serve the same data. */
+    private val SERVERS = listOf(
+        "https://overpass-api.de/api/interpreter?data=",
+        "https://overpass.private.coffee/api/interpreter?data=",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
+    )
+
+    private fun get(url: String): String {
+        val c = URL(url).openConnection() as HttpURLConnection
+        c.connectTimeout = 8_000
+        c.readTimeout = 20_000
+        c.setRequestProperty("User-Agent", "SpeedoCar/0.5 (personal car display)")
+        try {
+            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
+            return c.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            c.disconnect()
+        }
     }
 
     private fun fetch(at: LatLon) {
@@ -52,14 +71,17 @@ object RoadWatcher {
             "[out:json][timeout:15];(way(around:900,%.5f,%.5f)[highway][highway!~\"footway|path|cycleway|steps|pedestrian|track|bridleway|corridor\"];node(around:1500,%.5f,%.5f)[highway=speed_camera];);out tags geom;",
             at.lat, at.lon, at.lat, at.lon,
         )
-        val c = URL("https://overpass-api.de/api/interpreter?data=" + URLEncoder.encode(q, "UTF-8")).openConnection() as HttpURLConnection
-        c.connectTimeout = 10_000
-        c.readTimeout = 20_000
-        c.setRequestProperty("User-Agent", "SpeedoCar/0.5 (personal car display)")
-        val body = try {
-            if (c.responseCode != 200) error("HTTP ${c.responseCode}")
-            c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
+        var body: String? = null
+        var last: Exception? = null
+        for (server in SERVERS) {
+            try {
+                body = get(server + URLEncoder.encode(q, "UTF-8"))
+                break
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        if (body == null) throw last ?: IllegalStateException("no server")
         val elements = JSONObject(body).optJSONArray("elements") ?: return
         val w = ArrayList<RoadWay>()
         val cams = ArrayList<SpeedCamera>()

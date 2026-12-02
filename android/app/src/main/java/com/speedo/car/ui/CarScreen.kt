@@ -99,16 +99,17 @@ fun CarScreen(state: GlanceState) {
         }
         // Forces and attitude.
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Panel(Modifier.fillMaxWidth(), padding = 10.dp) {
-                ForceBar("Acceleration", (v.accelMps2 ?: 0.0).coerceAtLeast(0.0), peaks.accel, 2.5, Palette.good)
-                Spacer(Modifier.height(6.dp))
+            Panel(Modifier.fillMaxWidth(), padding = 8.dp) {
+                Label("Forces, m/s²", size = 11.sp)
+                ForceBar("Accel", (v.accelMps2 ?: 0.0).coerceAtLeast(0.0), peaks.accel, 2.5, Palette.good)
+                Spacer(Modifier.height(3.dp))
                 ForceBar("Braking", (-(v.accelMps2 ?: 0.0)).coerceAtLeast(0.0), peaks.brake, 3.0, Palette.bad)
-                Spacer(Modifier.height(6.dp))
-                ForceBar("Cornering", v.lateralMps2 ?: 0.0, null, 3.0, Palette.warn)
+                Spacer(Modifier.height(3.dp))
+                ForceBar("Corner", v.lateralMps2 ?: 0.0, null, 3.0, Palette.warn)
             }
             Panel(Modifier.weight(1f).fillMaxWidth(), padding = 10.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label("Attitude")
+                    Label("Pitch and roll")
                     Spacer(Modifier.weight(1f))
                     if (!v.tiltConfident) Label("learning", Palette.warn, 11.sp)
                 }
@@ -167,7 +168,7 @@ fun SpeedDial(speedKmh: Double?, limitKmh: Int?, modifier: Modifier = Modifier) 
             )
             drawCircle(c.warn, r * 0.06f, ctr)
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 70.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.BottomCenter)) {
             Text(speedKmh?.roundToInt()?.toString() ?: "–", color = if (over) Palette.bad else Palette.text, fontSize = 52.sp, fontWeight = FontWeight.Bold)
             Text("km/h", color = Palette.muted, fontSize = 13.sp)
         }
@@ -209,7 +210,7 @@ private fun ForceBar(title: String, value: Double, peak: Double?, harsh: Double,
     Row(verticalAlignment = Alignment.CenterVertically) {
         Label(title, size = 11.sp)
         Spacer(Modifier.weight(1f))
-        Text("${f(value, 1)} m/s²" + (peak?.let { " · peak ${f(it, 1)}" } ?: ""), color = Palette.text, fontSize = 13.sp)
+        Text(f(value, 1) + (peak?.let { "  peak ${f(it, 1)}" } ?: ""), color = Palette.text, fontSize = 12.sp, maxLines = 1)
     }
     Canvas(Modifier.fillMaxWidth().height(14.dp).padding(top = 2.dp)) {
         val full = 6.0

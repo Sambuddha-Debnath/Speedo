@@ -83,6 +83,14 @@ class TripExportTest {
     }
 
     @Test
+    fun movingTimeCountsDrivingNotStops() {
+        // 120 s at ~36 km/h (10 m/s north), then 60 s parked, all at 1 Hz; half the speeds missing.
+        val drive = (0 until 120).map { i -> TripSample(i * 1000L, 12.97 + i * 10 / 110_540.0, 77.59, if (i % 2 == 0) 36.0 else null, 0.0, 5.0) }
+        val parked = (120 until 180).map { i -> TripSample(i * 1000L, drive.last().lat, 77.59, 0.0, 0.0, 5.0) }
+        assertEquals(119.0, TripExport.movingSeconds(drive + parked), 1.5)
+    }
+
+    @Test
     fun csvBlursPlaces() {
         val c = TripExport.csv(samples, blurred = true).lines()
         assertEquals("time_utc,lat,lon,speed_kmh,heading_deg,accuracy_m,altitude_m,limit_kmh", c[0])

@@ -47,4 +47,21 @@ object TripExport {
                 .append(n(s.speedLimitKmh, 0)).append('\n')
         }
     }
+
+    /**
+     * Seconds the car was moving: gaps of up to 10 s where GPS speed is at least 3 km/h or the
+     * position itself moved faster than 0.8 m/s (so a missing speed field doesn't lose time).
+     */
+    fun movingSeconds(samples: List<TripSample>): Double {
+        var moving = 0.0
+        for (i in 1 until samples.size) {
+            val a = samples[i - 1]
+            val b = samples[i]
+            val dt = (b.timeMillis - a.timeMillis) / 1000.0
+            if (dt <= 0 || dt > 10) continue
+            val m = GpsVehicleEstimator.haversineKm(a.lat, a.lon, b.lat, b.lon) * 1000
+            if ((b.speedKmh ?: 0.0) >= 3 || m / dt >= 0.8) moving += dt
+        }
+        return moving
+    }
 }

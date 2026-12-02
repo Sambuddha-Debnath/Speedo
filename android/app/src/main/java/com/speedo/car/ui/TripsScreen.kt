@@ -99,11 +99,8 @@ private fun TripDetail(t: TripSummary, onShare: (String) -> Unit, onDelete: () -
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Label("Driver score")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(t.safety?.toString() ?: "–", color = scoreColor(t.safety), fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(6.dp))
-                    Text(t.safetyLabel, color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
-                }
+                Text(t.safety?.toString() ?: "–", color = scoreColor(t.safety), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                Text(t.safetyLabel, color = Palette.muted, fontSize = 13.sp, maxLines = 1)
             }
             Column(Modifier.weight(1f)) {
                 Label("Control")
@@ -117,7 +114,7 @@ private fun TripDetail(t: TripSummary, onShare: (String) -> Unit, onDelete: () -
         Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BigButton("GPX") { onShare("gpx") }
             BigButton("CSV") { onShare("csv") }
-            BigButton("CSV, places blurred") { onShare("csv-blurred") }
+            BigButton("Blurred CSV") { onShare("csv-blurred") }
             Spacer(Modifier.weight(1f))
             BigButton("Delete", Palette.panel2, Palette.bad, onClick = onDelete)
         }

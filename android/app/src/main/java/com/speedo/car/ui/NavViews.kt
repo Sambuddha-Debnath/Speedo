@@ -204,7 +204,7 @@ fun EtaBar(nav: NavState, modifier: Modifier = Modifier, compact: Boolean = fals
                 color = Palette.muted, fontSize = 14.sp,
             )
         }
-        BigButton(if (nav.muted) "Voice off" else "Voice on", modifier = Modifier.padding(end = 6.dp)) { Controls.setVoiceMuted(!nav.muted) }
+        BigButton(if (nav.muted) "🔇" else "🔊", modifier = Modifier.padding(end = 6.dp)) { Controls.setVoiceMuted(!nav.muted) }
         BigButton("End", Palette.bad, Color.White) { Controls.stopNavigation() }
     }
 }

@@ -83,7 +83,6 @@ fun DashScreen(state: GlanceState, widgets: WidgetBoard) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             NowPlayingCard(state.nowPlaying, state.link, Modifier.fillMaxWidth(), compact = true)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Widgets")
                 Spacer(Modifier.weight(1f))
                 BigButton(if (editing) "Done" else "Edit") {
                     widgets.editing = !widgets.editing

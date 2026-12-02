@@ -117,8 +117,7 @@ object Trips {
         val events = DriverScore.detectEvents(s)
         val safety = DriverScore.safety(s, events)
         val control = DriverScore.control(s)
-        var moving = 0.0
-        for (i in 1 until s.size) if ((s[i].speedKmh ?: 0.0) >= 3) moving += (s[i].timeMillis - s[i - 1].timeMillis) / 1000.0
+        val moving = TripExport.movingSeconds(s)
         val id = s.first().timeMillis
         val summary = TripSummary(
             id = id, startMillis = id, endMillis = s.last().timeMillis, distanceKm = km, movingMin = moving / 60,
@@ -132,7 +131,7 @@ object Trips {
             listOf(t.timeMillis, t.lat, t.lon, t.speedKmh ?: "", t.headingDeg ?: "", t.accuracyM ?: "", t.altitudeM ?: "", t.speedLimitKmh ?: "").joinToString(",")
         })
         _list.value = (listOf(summary) + _list.value).sortedByDescending { it.startMillis }
-        Glance.log("Trip saved: ${"%.1f".format(km)} km, score ${safety.score ?: "–"}")
+        Glance.log("Trip saved: ${"%.1f".format(km)} km, ${"%.1f".format(moving / 60)} min moving, ${s.size} fixes, score ${safety.score ?: "–"}")
     }
 
     /** Stores a finished trip directly (used for the demo and for imports). */

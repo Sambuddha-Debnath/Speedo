@@ -26,6 +26,7 @@ import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
@@ -39,7 +40,7 @@ import org.maplibre.geojson.Point
 
 /** One MapLibre map with its lifecycle: the car, the destination pin, the route and a replayed track. */
 class MapHolder(context: Context) {
-    val view: MapView = MapView(context)
+    val view: MapView = MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
     private var map: MapLibreMap? = null
     private var marker: Marker? = null
     private var destination: Destination? = null

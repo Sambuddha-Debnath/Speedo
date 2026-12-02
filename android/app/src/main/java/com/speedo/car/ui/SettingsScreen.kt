@@ -46,12 +46,13 @@ fun SettingsScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     for ((key, name) in Styles.names) {
                         val on = state.style == key
-                        BigButton("$key ${name.substringBefore(' ')}", if (on) Palette.accent else Palette.panel2, if (on) Palette.onAccent else Palette.text, Modifier.weight(1f)) {
+                        BigButton(key, if (on) Palette.accent else Palette.panel2, if (on) Palette.onAccent else Palette.text, Modifier.weight(1f)) {
                             Prefs.setStyle(context, key)
                             Health.applyLook(context)
                         }
                     }
                 }
+                Text(Styles.names.entries.joinToString(" · ") { "${it.key} ${it.value}" }, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 Text("Day and night (Auto follows sunset and sunrise)", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
                     for ((key, name) in listOf("auto" to "Auto", "day" to "Day", "night" to "Night")) {
