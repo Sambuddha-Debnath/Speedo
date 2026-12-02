@@ -1,4 +1,5 @@
 import { uniqueUploadableLogs } from './logs/upload-filter.js';
+import { applyGpsReference, createGpsReference, isGpsReferenceConfident, serialiseGpsReference, trustGpsReference, updateGpsReference } from './tilt/gps-reference.js';
 import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTiltReference } from './tilt/tilt-reference.js';
 
 (function(){
@@ -6,7 +7,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   var MAXV=240;
   var S={max:0,dist:0,moving:0,t0:0,last:null,watch:null,run:false,wake:null,demo:null,tick:null,v:0,pts:[],ended:false,al:false,lim:60,lastBeep:0,lastPt:0,fixes:0,lastFix:0,raw:null,sim:false,view:'digital',over:false};
   var motionAlertTimer=null;
-  var VER='SPEEDO v11';
+  var VER='SPEEDO v12';
   // ---- Logging: IndexedDB ring buffer ----
   var LG={db:null,q:[],MAX:6000,fail:false};
   function L(k,d){
@@ -137,7 +138,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     elevAdd(c.altitude,c.altitudeAccuracy,now);elevUpdate();
     $('maps').href='https://maps.apple.com/?ll='+c.latitude+','+c.longitude+'&q=My%20location';
     if(c.heading!=null&&!isNaN(c.heading)&&c.heading>=0&&v>=1.4)setHeading(c.heading);else if(S.course!=null&&v>=1.4&&now-S.courseT<8000)setHeading(S.course);
-    mapTick(c,v,now);   // GPS course is only valid while moving; hold last value when stopped
+    mapTick(c,v,now);tiltGpsRef(c,v,dt,now);   // GPS course is only valid while moving; hold last value when stopped
     window.dispatchEvent(new CustomEvent('speedo:gps-fix',{detail:{timestamp:now,latitude:c.latitude,longitude:c.longitude,accuracy:acc,heading:(c.heading!=null&&!isNaN(c.heading)&&c.heading>=0)?c.heading:(S.course!=null?S.course:null),speedLimit:LIM.v,camera:$('cam').hidden?null:$('cam').textContent,recording:S.run,simulated:S.sim}}));
     if(S.run){window.dispatchEvent(new CustomEvent('speedo:sample',{detail:{timestamp:now,gps:{latitude:c.latitude,longitude:c.longitude,accuracy:acc},vehicle:{speed:v*3.6,heading:(c.heading!=null&&!isNaN(c.heading)&&c.heading>=0)?c.heading:(S.course!=null?S.course:null),altitude:c.altitude,gradient:E.gr},motion:{pitch:T.state==='ok'?T.p:null,roll:T.state==='ok'?T.r:null},road:{speedLimit:LIM.v,speedLimitSource:LIM.v!=null?'osm':null},quality:{gpsValid:acc<=40,speedValid:Number.isFinite(v)&&v>=0&&v<=70,motionValid:T.state==='ok'}}}));}
     status(acc<=15?'GPS strong':acc<=40?'GPS fair':'GPS weak',acc<=40?'ok':'bad');
@@ -165,11 +166,11 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     if(S.run)return;
     if(!navigator.geolocation){$('msg').textContent='This browser has no location support.';return}
     if(S.ended){reset();S.ended=false}
-    S.run=true;S.sim=false;S.t0=S.t0||Date.now();window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0,simulated:false}}));S.last=null;S.fixes=0;S.lastFix=0;
+    S.run=true;S.sim=false;S.t0=S.t0||Date.now();window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0,simulated:false,driver:DRV.name}}));S.last=null;S.fixes=0;S.lastFix=0;
     $('go').textContent='Stop';$('go').className='btn stop';
     status('Acquiring GPS…','bad');
     $('msg').textContent='Tracking. Keep this screen on while driving.';
-    L('start',{sim:0});if(T.cal)enableTilt();startWatch('start');S.tick=setInterval(clock,500);lock();render();
+    L('start',{sim:0});enableTilt();startWatch('start');S.tick=setInterval(clock,500);lock();render();
   }
   function stop(keepMsg){
     L('stop',{dist:Math.round(S.dist),max:+(S.max*3.6).toFixed(0),fixes:S.fixes,sim:S.sim?1:0});
@@ -190,7 +191,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     saveTrip();S.pts=[];
     E.s=[];E.gr=null;drawElev();
     var was=S.run;S.max=0;S.dist=0;S.moving=0;S.last=null;S.t0=was?Date.now():0;
-    $('time').textContent='00:00:00';if(wasRunning)window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0||Date.now(),simulated:S.sim}}));render();
+    $('time').textContent='00:00:00';if(wasRunning)window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0||Date.now(),simulated:S.sim,driver:DRV.name}}));render();
   }
 
   // Watchdog: zero the speed and re-arm GPS if fixes stop arriving
@@ -425,8 +426,13 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     $('pd').setAttribute('d','M'+l[0].toFixed(1)+' '+l[1].toFixed(1)+'L'+l[0].toFixed(1)+' '+l[1].toFixed(1));
   }
 
-  // ---- Tilt (pitch / roll), calibrated to level ----
-  var T={state:'off',listening:false,u:null,su:null,cal:null,samples:[],t0:0,p:0,r:0,sp:0,sr:0};
+  // ---- Driver name (trips are scored per driver) ----
+  var DRV={name:'Me'};try{DRV.name=localStorage.getItem('speedo.driver')||'Me'}catch(e){}
+  $('drv').value=DRV.name==='Me'?'':DRV.name;
+  $('drv').oninput=function(){DRV.name=(this.value.trim()||'Me').slice(0,16);try{localStorage.setItem('speedo.driver',DRV.name)}catch(e){}};
+
+  // ---- Tilt: car pitch / roll, continuously referenced to GPS ----
+  var T={state:'off',listening:false,u:null,su:null,cal:null,gps:createGpsReference(null),auto:false,samples:[],t0:0,p:0,r:0,pm:0,rm:0,sp:0,sr:0,demo:0,sv:0,hp:null,hpt:0,vp:null};
   function screenAngle(){
     var angle=screen.orientation&&Number.isFinite(screen.orientation.angle)?screen.orientation.angle:window.orientation;
     return Number.isFinite(angle)?((angle%360)+360)%360:0;
@@ -436,11 +442,12 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     var savedReference=ti.cal&&Number.isFinite(ti.cal.angle)?ti.cal:Object.assign({},ti.cal,{angle:screenAngle()});
     if(validTiltReference(savedReference)){
       T.cal={u:savedReference.u,f:savedReference.f,r:savedReference.r,angle:savedReference.angle};
+      T.gps=createGpsReference(ti.gps||{dP:0,dR:0,sg:1,n:30});
     }
   }catch(e){L('tilt',{storageErr:String(e)})}
   function saveTilt(){
     try{
-      localStorage.setItem('speedo.tilt',JSON.stringify({cal:T.cal}));
+      localStorage.setItem('speedo.tilt',JSON.stringify({cal:T.cal,gps:serialiseGpsReference(T.gps)}));
       return true;
     }catch(e){L('tilt',{saveErr:String(e)});return false}
   }
@@ -454,9 +461,9 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     T.u=[-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)];   // world "up" in device axes
   }
   function tiltLight(){
-    var active=S.sim||T.state==='ok'||T.state==='cal'||T.state==='wait';
+    var active=S.sim||T.demo||T.state==='ok'||T.state==='cal'||T.state==='wait';
     $('att').setAttribute('aria-pressed',String(active));
-    $('ltilt').className='li '+(S.sim||T.state==='ok'?'ok':T.state==='denied'?'warn':T.state==='cal'||T.state==='wait'?'warn blink':'');
+    $('ltilt').className='li '+(S.sim||T.demo||T.state==='ok'?'ok':T.state==='denied'?'warn':T.state==='cal'||T.state==='wait'?'warn blink':'');
   }
   function listen(){
     if(!T.listening){window.addEventListener('deviceorientation',onOri);T.listening=true}
@@ -470,49 +477,60 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     }
     listen();return Promise.resolve();
   }
-  function calibrate(){
+  function calibrate(auto){
     if(S.sim||T.state==='denied'||T.state==='none')return;
-    T.samples=[];T.t0=Date.now();T.state='cal';
-    $('msg').textContent='Calibrating level… keep the car still.';
+    T.samples=[];T.t0=Date.now();T.state='cal';T.auto=!!auto;
+    $('msg').textContent=auto?'Setting up tilt from the phone and GPS…':'Calibrating level… keep the car still.';
   }
   function finishCal(){
     var a=[0,0,0];T.samples.forEach(function(u){a[0]+=u[0];a[1]+=u[1];a[2]+=u[2]});
     var angle=screenAngle(),reference=createTiltReference(a,angle);
     if(!reference){T.state='none';L('tilt',{state:'invalid calibration'});$('msg').textContent='Level calibration failed. Hold the device steady and try again.';return}
     T.cal=reference;T.state='ok';
+    if(T.auto){T.gps=createGpsReference(null)}else{trustGpsReference(T.gps)}     // auto: assume flat until GPS says otherwise; manual: trusted
     var saved=saveTilt();
-    L('tilt',{cal:reference.u.map(function(x){return +x.toFixed(3)}),f:reference.f.map(function(x){return +x.toFixed(3)}),mount:Math.abs(reference.u[2])>0.8?'flat':'upright',angle:angle,saved:saved?1:0});
-    $('msg').textContent=saved?'Level set. Tilt is live.':'Level set, but could not be saved.';
+    L('tilt',{cal:reference.u.map(function(x){return +x.toFixed(3)}),f:reference.f.map(function(x){return +x.toFixed(3)}),mount:Math.abs(reference.u[2])>0.8?'flat':'upright',angle:angle,src:T.auto?'auto':'manual',saved:saved?1:0});
+    $('msg').textContent=T.auto?'Tilt is live and tuning itself from GPS while you drive.':(saved?'Level set. Tilt is live.':'Level set, but could not be saved.');
   }
-  var TK2=2.9,TRL=[];
-  function setAtt(p,r){
-    // dot shows where the car is leaning: lean right -> right, nose up -> up
-    var x=r*TK2,y=-p*TK2,l=Math.sqrt(x*x+y*y);
-    if(l>95){x*=95/l;y*=95/l}
-    $('bub').style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px)';
-    TRL.push([x,y]);if(TRL.length>40)TRL.shift();
-    for(var k=0;k<8;k++){var q=TRL[TRL.length-1-(8-k)*4];var el=$('tt'+k);if(q){el.setAttribute('cx',(100+q[0]).toFixed(1));el.setAttribute('cy',(100+q[1]).toFixed(1))}else{el.setAttribute('cx',100);el.setAttribute('cy',100)}}
+  // Called on every GPS fix: compare the phone's attitude with what GPS says about the road
+  function tiltGpsRef(c,v,dt,now){
+    if(T.state!=='ok'||S.sim||T.demo)return;
+    var hd=(c.heading!=null&&!isNaN(c.heading)&&c.heading>=0&&v>=1.4)?c.heading:(S.course!=null&&now-S.courseT<8000?S.course:null),el=(now-T.hpt)/1000,rate=0,ac=0;
+    if(hd!=null&&T.hp!=null&&T.hpt&&el>0){rate=adiff(hd,T.hp)/el;ac=(v-T.vp)/el}
+    T.hp=hd;T.vp=v;T.hpt=now;
+    if(hd==null)return;
+    var g=(E.gr!=null&&E.s.length>=8)?Math.atan(E.gr/100)*180/Math.PI:null;      // road grade from smoothed GPS altitude
+    var res=updateGpsReference(T.gps,{pitch:T.pm,roll:T.rm,speed:v,yawRate:rate,accel:ac,dt:dt,gradeDeg:g});
+    if(res.flipped){L('tilt',{signflip:T.gps.sg});saveTilt()}
+  }
+  function setCars(pd,rd){
+    var c=function(x){return Math.max(-60,Math.min(60,x))};
+    $('carp').style.transform='rotate('+(-c(pd)).toFixed(1)+'deg)';      // nose up turns the nose up (counter-clockwise)
+    $('carr').style.transform='rotate('+c(rd).toFixed(1)+'deg)';         // right side down turns the car clockwise
   }
   function tiltUI(){
-    var st=T.state,ok=S.sim||st==='ok',p=T.p,r=T.r,el=$('att');
+    var st=T.state,ok=S.sim||T.demo||st==='ok',p=T.p,r=T.r,el=$('att'),g=2.2;
     if(S.sim){p=Number.isFinite(T.sp)?T.sp:0;r=Number.isFinite(T.sr)?T.sr:0}
+    if(T.demo){var t=(Date.now()-T.demo)/1000;if(t>14){T.demo=0}else{p=28*Math.sin(t*1.1);r=22*Math.sin(t*1.7+1);g=1.7}}
     tiltLight();
     if(!ok){
-      $('pv').textContent='--';$('rv').textContent='--';
+      $('pv').textContent='--';$('rv').textContent='--';$('tq1').textContent=$('tq2').textContent='';
       $('pl').textContent=st==='cal'?'Calibrating…':st==='denied'?'Access denied':st==='none'?'No sensor':st==='wait'?'Starting…':'Tap to set level';
-      $('rl').textContent='';el.className='tile tilt att';setAtt(0,0);return;
+      $('rl').textContent='';el.className='tile tilt att';setCars(0,0);return;
     }
     var mp=Math.abs(p),mr=Math.abs(r),m=Math.max(mp,mr);
     $('pv').textContent=(mp<0.5?'':p>0?'+':'\u2212')+Math.round(mp)+'\u00b0';
     $('rv').textContent=(mr<0.5?'':r>0?'+':'\u2212')+Math.round(mr)+'\u00b0';
     $('pl').textContent=mp<1.5?'Level':p>0?'\u25B2 Nose up':'\u25BC Nose down';
     $('rl').textContent=mr<1.5?'Level':r>0?'Lean right \u25B6':'\u25C0 Lean left';
+    $('tq1').textContent=$('tq2').textContent=(!T.demo&&!S.sim&&!isGpsReferenceConfident(T.gps))?'\u00b7 est.':'';
     el.className='tile tilt att'+(m>=30?' bad':m>=20?' warn':'');
-    setAtt(p,r);
+    setCars(p*g,r*g);
   }
   setInterval(function(){
     if(T.u){T.su=T.su?[T.su[0]+.35*(T.u[0]-T.su[0]),T.su[1]+.35*(T.u[1]-T.su[1]),T.su[2]+.35*(T.u[2]-T.su[2])]:T.u.slice()}
-    if(T.state==='wait'&&T.cal&&T.su){T.state='ok';$('msg').textContent='Saved level restored. Tilt is live.'}
+    if(T.state==='wait'&&T.cal&&T.su){T.state='ok';$('msg').textContent='Saved tilt restored. Tilt is live.'}
+    else if(T.state==='wait'&&!T.cal&&T.su)calibrate(true);
     if(T.state==='wait'&&!T.u&&Date.now()-T.t0>4000&&T.t0){T.state='none';L('tilt',{state:'no events'})}
     if(T.state==='cal'){
       if(T.su)T.samples.push(T.su.slice());
@@ -522,21 +540,24 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     }
     if(T.state==='ok'&&T.cal&&T.su){
       var angles=calculateTiltAngles(T.su,currentTiltReference());
-      T.p=angles.pitch;     // nose up = positive
-      T.r=angles.roll;      // right side down = positive
+      T.pm=angles.pitch;T.rm=angles.roll;                                 // measured against the saved reference
+      var adj=applyGpsReference(T.gps,angles.pitch,angles.roll);
+      T.p=adj.pitch;T.r=adj.roll;                                         // nose up = positive, right side down = positive
+      if(isGpsReferenceConfident(T.gps)&&Date.now()-T.sv>15000){T.sv=Date.now();saveTilt()}
     }
     tiltUI();
   },100);
   function tiltOff(){
     if(T.listening){window.removeEventListener('deviceorientation',onOri);T.listening=false}
+    if(T.state==='ok'&&T.gps.n>=10)saveTilt();
     T.state='off';T.u=T.su=null;
   }
   function enableTilt(forceCalibration){
     askTilt().then(function(){
       if(T.state==='denied'||T.state==='none')return;
-      if(forceCalibration){calibrate();return}
-      if(!T.cal){T.state='off';$('msg').textContent='Tap the tilt panel on level ground to set a gravity reference.';return}
-      if(T.u){T.state='ok';$('msg').textContent='Saved level restored. Tilt is live.'}
+      if(forceCalibration){calibrate(false);return}
+      if(!T.cal){T.state='wait';T.t0=Date.now();return}                    // no saved reference: set one up automatically
+      if(T.u){T.state='ok';$('msg').textContent='Saved tilt restored. Tilt is live.'}
       else{T.state='wait';T.t0=Date.now();$('msg').textContent='Waiting for tilt sensor…'}
     });
   }
@@ -546,6 +567,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
   }
   $('att').onclick=activateTilt;
   $('att').onkeydown=function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();activateTilt()}};
+  $('tdemo').onclick=function(){closeScr('scrSet');T.demo=Date.now();$('msg').textContent='Tilt demo (exaggerated). It stops after 14 s.'};
 
   // ---- Debug screen ----
   var BK='speedo.blur';
@@ -691,7 +713,7 @@ import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTi
     if(S.demo){stop();return}
     if(S.run)stop();
     reset();S.ended=false;
-    S.run=true;S.sim=true;S.t0=Date.now();window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0,simulated:true}}));S.last=null;S.fixes=0;L('start',{sim:1,scn:$('scn').value});
+    S.run=true;S.sim=true;S.t0=Date.now();window.dispatchEvent(new CustomEvent('speedo:trip-start',{detail:{timestamp:S.t0,simulated:true,driver:DRV.name}}));S.last=null;S.fixes=0;L('start',{sim:1,scn:$('scn').value});
     $('go').textContent='Stop';$('go').className='btn stop';
     $('demo').textContent='Stop simulation';
     $('msg').textContent='Simulated drive: no GPS is used.';

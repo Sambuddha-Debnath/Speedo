@@ -1,7 +1,8 @@
 import './ai-manager.js';
 import { deleteTripData, getReports, getEvents, getSamples, getTrip, getTrips } from '../storage/trip-store.js';
 import { tripMetrics } from './trip-analysis.js';
-import { calculateControlScore, calculateScore } from './scoring-engine.js';
+import { calculateControlScore, calculateScore, SCORE_VERSION } from './scoring-engine.js';
+import { detectEvents } from './event-detector.js';
 import { buildDistanceWindows, distanceWeightedScore, periodBounds } from './analytics-dashboard.js';
 import { uploadTripReport } from '../reports/github-upload.js';
 
@@ -99,6 +100,7 @@ function analyticsAdvice(records, profile) {
   return [safetyAdvice, controlAdvice].filter(Boolean).join(' ') || 'Keep reviewing trip details and maintain your current habits.';
 }
 
+const rescoreCache = new Map();
 async function loadAnalyticsRecords(bounds) {
   const [trips, reports] = await Promise.all([getTrips(), getReports()]);
   const reportByTrip = new Map(reports.map(report => [report.tripId, report]));
@@ -116,14 +118,21 @@ async function loadAnalyticsRecords(bounds) {
       let events = report?.events;
       let safetyDetails = report?.scoreDetails || null;
       let controlDetails = report?.controlScoreDetails || null;
+      let rescored = false;
       let safetyScore = Number.isFinite(report?.score) ? report.score : Number.isFinite(trip.score) ? trip.score : null;
       let controlScore = Number.isFinite(report?.controlScore) ? report.controlScore : Number.isFinite(trip.controlScore) ? trip.controlScore : null;
 
+      if (report && (safetyDetails?.version !== SCORE_VERSION || controlDetails?.version !== SCORE_VERSION)) {
+        // report was scored by an older engine: re-score from the stored samples (not saved over the original report)
+        const cached = rescoreCache.get(trip.tripId);
+        if (cached) { ({ safetyScore, controlScore, safetyDetails, controlDetails, events } = cached); }
+        else { safetyScore = null; controlScore = null; safetyDetails = null; controlDetails = null; events = null; rescored = true; }
+      }
       if (!Number.isFinite(safetyScore) || !Number.isFinite(controlScore)) {
         samples = await getSamples(trip.tripId);
       }
       if (!Number.isFinite(safetyScore)) {
-        events ||= await getEvents(trip.tripId);
+        events ||= rescored ? detectEvents(samples || []) : await getEvents(trip.tripId);
         safetyDetails = calculateScore(samples || [], events);
         safetyScore = safetyDetails.score;
       }
@@ -133,6 +142,7 @@ async function loadAnalyticsRecords(bounds) {
         controlScore = controlDetails.score;
       }
 
+      if (rescored) rescoreCache.set(trip.tripId, { safetyScore, controlScore, safetyDetails, controlDetails, events });
       const metrics = report?.metrics || (samples ? tripMetrics(samples) : null);
       const distanceM = Number(metrics?.distanceM || trip.totalDistance || 0);
       if (!Number.isFinite(safetyScore) && !Number.isFinite(controlScore)) continue;
@@ -143,13 +153,32 @@ async function loadAnalyticsRecords(bounds) {
         safetyScore,
         controlScore,
         safetyDetails,
-        controlDetails
+        controlDetails,
+        driver: trip.driver || report?.driver || 'Me',
+        comparable: !!safetyDetails?.comparable
       };
     }
   }
 
   await Promise.all(Array.from({ length: Math.min(4, candidates.length) }, () => loadNext()));
   return records.filter(Boolean);
+}
+
+const MIN_COMPARE_KM = 20;
+function driversMarkup(records, windowKm) {
+  const byDriver = new Map();
+  for (const record of records) { const name = record.driver || 'Me'; if (!byDriver.has(name)) byDriver.set(name, []); byDriver.get(name).push(record); }
+  const rows = [...byDriver].map(([name, list]) => {
+    const comparable = list.filter(record => record.comparable);
+    const windows = buildDistanceWindows(comparable, windowKm);
+    const km = comparable.reduce((total, record) => total + record.distanceKm, 0);
+    const ranked = km >= MIN_COMPARE_KM;
+    return { name, trips: list.length, km, ranked, safety: ranked ? distanceWeightedScore(windows, 'safetyScore') : null, control: ranked ? distanceWeightedScore(windows, 'controlScore') : null };
+  }).sort((left, right) => (right.safety ?? -1) - (left.safety ?? -1));
+  const cells = rows.map(row => `<tr><td>${escapeHtml(row.name)}</td><td>${Number.isFinite(row.safety) ? row.safety : '—'}</td><td>${Number.isFinite(row.control) ? row.control : '—'}</td><td>${row.km.toFixed(1)} km${row.ranked ? '' : ` · needs ${Math.max(0, MIN_COMPARE_KM - row.km).toFixed(0)} more km`}</td></tr>`).join('');
+  const comparing = rows.filter(row => Number.isFinite(row.safety)).length > 1;
+  return `<div class="analytics-drivers"><small>Drivers</small><table><thead><tr><th>Driver</th><th>Safety</th><th>Perf.</th><th>Comparable distance</th></tr></thead><tbody>${cells}</tbody></table>`
+    + `<p class="ai-muted">${comparing ? 'Differences under 5 points are within normal GPS and traffic variation. ' : ''}Only trips of 10 km or more with at least 85% reliable data count here, and a driver is ranked after ${MIN_COMPARE_KM} km of such driving. Set the driver name in Settings before each trip.</p></div>`;
 }
 
 function renderAnalytics() {
@@ -190,7 +219,7 @@ function renderAnalytics() {
       : `<div class="analytics-profile-card"><small>${escapeHtml(profileName)}</small><strong>${selectedScore ?? '—'}</strong><p>${Number.isFinite(selectedScore) ? 'Average score across eligible distance windows.' : 'Not enough reliable data to calculate this profile.'}</p></div>`;
     const chart = analyticsChart(windows, analyticsPresentation, profile);
     const advice = analyticsAdvice(records, analyticsPresentation === 'compare' ? 'compare' : profile);
-    results.innerHTML = scoreMarkup + chart
+    results.innerHTML = scoreMarkup + chart + driversMarkup(records, windowKm)
       + `<p class="analytics-summary">${records.length} analyzed trip${records.length === 1 ? '' : 's'} · ${totalKm.toFixed(1)} km · ${windows.length} distance window${windows.length === 1 ? '' : 's'} of ${windowKm} km · selected ${escapeHtml(periodValue)}</p>`
       + `<p class="analytics-coach"><b>Next step:</b> ${escapeHtml(advice)}</p>`
       + '<p class="analytics-note">Tarmac/Dirt is a manual context label; the same GPS-based control model is used for both.</p>';
@@ -249,15 +278,13 @@ function metric(label, value) {
 
 function scoreBreakdown(details) {
   if (!details?.components) return '<p class="ai-muted">No score was generated: the trip did not meet the minimum reliable-data requirements.</p>';
-  const labels = {
-    speedDiscipline: 'Speed discipline',
-    braking: 'Braking',
-    acceleration: 'Acceleration',
-    cornering: 'Cornering',
-    consistency: 'Consistency'
-  };
-  return `<div class="report-metrics">${Object.entries(details.components).map(([key, value]) => metric(labels[key] || key, `${value} points`)).join('')}</div>`
-    + '<p class="ai-muted">Transparent rule-based score, up to 100 total points: speed discipline (35), braking (25), acceleration (20), cornering (10), and consistency (10), with event-rate penalties. It is not a machine-learning prediction or a safety certification.</p>';
+  const labels = { speedDiscipline: 'Speed discipline', braking: 'Braking', acceleration: 'Acceleration', cornering: 'Cornering', consistency: 'Smoothness' };
+  const maxima = details.maxima || { speedDiscipline: 35, braking: 25, acceleration: 20, cornering: 10, consistency: 10 };
+  const rates = details.ratesPer100Km;
+  return `<div class="report-metrics">${Object.entries(details.components).map(([key, value]) => metric(labels[key] || key, value === null ? 'Not assessed' : `${value} of ${maxima[key]} points`)).join('')}</div>`
+    + (rates ? `<p class="ai-muted">Per 100 km (severity-weighted): ${rates.braking} hard braking, ${rates.acceleration} hard acceleration, ${rates.cornering} hard cornering. Distance ${details.distanceKm} km, ${details.coverage}% reliable data.</p>` : '')
+    + (details.notes?.length ? `<p class="ai-muted">${escapeHtml(details.notes.join(' '))}</p>` : '')
+    + '<p class="ai-muted">Transparent rule-based score. Components that cannot be assessed are left out and the total is rescaled to 100. It is not machine learning or a safety certification.</p>';
 }
 
 async function openReport(tripId) {

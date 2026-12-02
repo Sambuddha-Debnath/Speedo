@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Speedo">
-<title>SPEEDO v11 · Driving Dashboard</title>
+<title>SPEEDO v12 · Driving Dashboard</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#08090b">
@@ -16,10 +16,11 @@
 <link rel="stylesheet" href="./css/map.css">
 <link rel="stylesheet" href="./css/places.css">
 <link rel="stylesheet" href="./css/responsive.css">
+<link rel="stylesheet" href="./css/tilt-cars.css">
 </head>
 <body>
 <header>
-  <h1>SPEEDO<small>v11</small></h1>
+  <h1>SPEEDO<small>v12</small></h1>
   <div class="lights">
     <span class="li" id="lgps"><i></i>GPS</span>
     <span class="li" id="ltilt"><i></i>TILT</span>
@@ -68,16 +69,12 @@
 
   <div class="side l">
     <div class="tile tilt att" id="att" role="button" tabindex="0" aria-label="Calibrate and activate pitch and roll" aria-describedby="pl rl"><div class="k">Tilt</div>
-      <svg class="tilt-meter" viewBox="0 0 200 200" aria-label="Tilt meter">
-        <path class="tg-br" d="M4 26V4H26M174 4H196V26M196 174V196H174M26 196H4V174"/>
-        <path class="tg-x" d="M12 100H66M134 100H188M100 12V66M100 134V188"/>
-        <circle class="tg-ring" cx="100" cy="100" r="29"/><circle class="tg-ring tg-r20" cx="100" cy="100" r="58"/><circle class="tg-r30" cx="100" cy="100" r="87"/>
-        <text class="tg-t" x="124" y="84">10</text><text class="tg-t" x="144" y="63">20</text><text class="tg-t" x="164" y="42">30</text>
-        <circle cx="100" cy="100" r="2.2" fill="none" stroke="#111" stroke-width="1.5"/>
-        <circle class="tg-trail" id="tt0" r="2" opacity="0.07" cx="100" cy="100"/><circle class="tg-trail" id="tt1" r="2.45" opacity="0.115" cx="100" cy="100"/><circle class="tg-trail" id="tt2" r="2.9" opacity="0.16" cx="100" cy="100"/><circle class="tg-trail" id="tt3" r="3.35" opacity="0.205" cx="100" cy="100"/><circle class="tg-trail" id="tt4" r="3.8" opacity="0.25" cx="100" cy="100"/><circle class="tg-trail" id="tt5" r="4.25" opacity="0.295" cx="100" cy="100"/><circle class="tg-trail" id="tt6" r="4.7" opacity="0.34" cx="100" cy="100"/><circle class="tg-trail" id="tt7" r="5.15" opacity="0.385" cx="100" cy="100"/>
-        <g id="bub"><circle class="b1" cx="100" cy="100" r="9"/><circle class="b2" cx="100" cy="100" r="3"/></g>
-      </svg>
-      <div class="tx"><div class="tc"><div class="sub">Pitch</div><div class="v" id="pv">--</div><div class="sub" id="pl">Tap to set level</div></div><div class="tc"><div class="sub">Roll</div><div class="v" id="rv">--</div><div class="sub" id="rl"></div></div></div></div>
+      <div class="cars">
+        <div class="cc"><svg viewBox="0 0 120 60" aria-label="Pitch"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" id="carp" style="transform-origin:60px 44px"><path class="cb" d="M14 42V34Q14 30 20 29L38 27L48 17Q50 15 54 15H80Q84 15 87 18L96 28L104 30Q108 31 108 36V42Z"/><circle class="cw" cx="34" cy="44" r="8"/><circle class="cw" cx="88" cy="44" r="8"/></g></svg>
+          <div class="tc"><div class="sub">Pitch <span class="tq" id="tq1"></span></div><div class="v" id="pv">--</div><div class="sub" id="pl">Tap to set level</div></div></div>
+        <div class="cc"><svg viewBox="0 0 120 60" aria-label="Roll"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" id="carr" style="transform-origin:60px 45px"><path class="cb" d="M32 40V30Q32 26 36 25L42 14Q44 11 48 11H72Q76 11 78 14L84 25Q88 26 88 30V40Z"/><rect class="cw" x="30" y="38" width="10" height="14" rx="2"/><rect class="cw" x="80" y="38" width="10" height="14" rx="2"/></g></svg>
+          <div class="tc"><div class="sub">Roll <span class="tq" id="tq2"></span></div><div class="v" id="rv">--</div><div class="sub" id="rl"></div></div></div>
+      </div></div>
   </div>
   <div class="side r">
     <div class="tile heading-tile"><div class="k">Heading</div><div class="v" id="head">–</div><button class="btn sm" id="savePlaceDash">Save Place</button></div>
@@ -193,6 +190,8 @@
     <div class="g2"><button class="btn sm" id="reset">Reset trip</button><button class="btn sm" id="hud" aria-pressed="false">HUD mirror: Off</button></div>
     <div class="tile"><div class="k">Trip reports</div><div class="sub">Select a trip from Saved Trips before uploading its report.</div><button class="btn sm main" id="reportToGitHub" style="margin-top:8px">Report to GitHub</button></div>
     <div class="tile"><div class="k">Simulation (no GPS)</div><div class="row"><select class="btn sm" id="scn" style="flex:1"><option value="city">City drive</option><option value="hwy">Highway</option><option value="jam">Stop and go</option></select><button class="btn sm" id="demo" style="flex:1">Run simulation</button></div></div>
+    <div class="tile"><div class="k">Driver (scores are kept per driver)</div><input class="txt" id="drv" placeholder="Me" maxlength="16" autocomplete="off" aria-label="Driver name"></div>
+    <button class="btn sm" id="tdemo">Tilt demo (exaggerated car animation)</button>
     <button class="btn sm" id="bd">Debug logs</button>
     <div class="tile"><div class="k">Location</div><div class="v" id="coord" style="font-size:17px;white-space:normal">Waiting for GPS…</div><div class="sub" id="meta">Accuracy –</div><div id="dbg"></div><div style="margin-top:8px"><a id="maps" href="#" style="color:var(--acc);text-decoration:none;font-size:14px;font-weight:600">Open in Maps</a></div></div>
   </div>

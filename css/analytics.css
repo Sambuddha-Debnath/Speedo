@@ -356,3 +356,10 @@
     font-size: 11px;
   }
 }
+
+.analytics-drivers{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.analytics-drivers small{display:block;color:var(--mute);text-transform:uppercase;letter-spacing:.8px;font-size:10px;margin-bottom:6px}
+.analytics-drivers table{width:100%;border-collapse:collapse;font-size:13px}
+.analytics-drivers th{color:var(--mute);font-weight:600;font-size:11px;text-align:left;padding:2px 4px}
+.analytics-drivers td{padding:5px 4px;border-top:1px solid var(--line)}
+.analytics-drivers td:nth-child(2),.analytics-drivers td:nth-child(3){font-weight:800;font-variant-numeric:tabular-nums}

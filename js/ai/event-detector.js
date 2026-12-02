@@ -53,9 +53,10 @@ export function detectEvents(samples) {
       continue;
     }
     const a=f.accelerationMps2;
-    if(a!==null && a < -3 && (samples[i-1].vehicle.speed||0)>20 && s.timestamp-last.braking>12000) { out.push(event('possible_harsh_braking',s,Math.abs(a)>4.5?'high':'medium',0.55,Number(a.toFixed(2)),'m/s²')); last.braking=s.timestamp; }
-    if(a!==null && a > 2.5 && f.speedKmh>15 && s.timestamp-last.acceleration>12000) { out.push(event('possible_harsh_acceleration',s,a>3.5?'high':'medium',0.5,Number(a.toFixed(2)),'m/s²')); last.acceleration=s.timestamp; }
-    if(f.headingDeltaDeg!==null && f.headingDeltaDeg>20 && f.dt<=2 && f.speedKmh>25 && s.timestamp-last.cornering>12000) { out.push(event('possible_sharp_corner',s,'medium',0.35,Number(f.headingDeltaDeg.toFixed(1)),'degrees')); last.cornering=s.timestamp; }
+    if(a!==null && a < -3 && (samples[i-1].vehicle.speed||0)>20 && s.timestamp-last.braking>5000) { out.push(event('possible_harsh_braking',s,Math.abs(a)>4.5?'high':'medium',0.55,Number(a.toFixed(2)),'m/s²')); last.braking=s.timestamp; }
+    if(a!==null && a > 2.5 && f.speedKmh>15 && s.timestamp-last.acceleration>5000) { out.push(event('possible_harsh_acceleration',s,a>3.5?'high':'medium',0.5,Number(a.toFixed(2)),'m/s²')); last.acceleration=s.timestamp; }
+    const lat=f.lateralAccelerationMps2;
+    if(lat!==null && lat>=3 && f.speedKmh>15 && s.timestamp-last.cornering>5000) { out.push(event('possible_sharp_corner',s,lat>=4.5?'high':'medium',0.5,Number(lat.toFixed(2)),'m/s² sideways')); last.cornering=s.timestamp; }
     const limit=s.road.speedLimit;
     if(Number.isFinite(limit) && limit>0 && f.speedKmh>limit+5) {
       if (overspeedStart === null) overspeedStart = s.timestamp;

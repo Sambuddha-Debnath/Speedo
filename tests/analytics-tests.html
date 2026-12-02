@@ -15,6 +15,7 @@ import { tripMetrics } from '../js/ai/trip-analysis.js';
 import { uploadTripReport } from '../js/reports/github-upload.js';
 import { uniqueUploadableLogs } from '../js/logs/upload-filter.js';
 import { calculateTiltAngles, createTiltReference, tiltReferenceAtAngle, validTiltReference } from '../js/tilt/tilt-reference.js';
+import { applyGpsReference, createGpsReference, isGpsReferenceConfident, updateGpsReference } from '../js/tilt/gps-reference.js';
 
 const results = [];
 function test(name, fn) {
@@ -305,6 +306,106 @@ await testAsync('report upload does not overwrite duplicates and omits route by 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+
+// ---- GPS-referenced tilt (v12) ----
+const gpsSteps = (state, pitchOf, gradeOf, count) => {
+  for (let i = 0; i < count; i += 1) updateGpsReference(state, { pitch: pitchOf(i), roll: 0, speed: 20, yawRate: 0, accel: 0, dt: 1, gradeDeg: gradeOf(i) });
+  return state;
+};
+test('gps reference: converges to the true road pitch when started on a slope (3 deg mount lean, 5% hill)', () => {
+  const state = createGpsReference(null); state.dP = 5.86;          // first-use estimate assumed flat ground
+  const hill = Math.atan(0.05) * 180 / Math.PI;
+  gpsSteps(state, () => 5.86, () => hill, 80);
+  const shown = applyGpsReference(state, 5.86, 0).pitch;
+  if (Math.abs(shown - hill) > 0.4) throw new Error(`shown ${shown.toFixed(2)} expected ${hill.toFixed(2)}`);
+  if (!isGpsReferenceConfident(state)) throw new Error('should be confident after 80 steady fixes');
+});
+test('gps reference: ignores braking, cornering and slow driving', () => {
+  const state = createGpsReference(null);
+  updateGpsReference(state, { pitch: 8, roll: 0, speed: 20, yawRate: 0, accel: -3, dt: 1, gradeDeg: 0 });
+  updateGpsReference(state, { pitch: 8, roll: 0, speed: 20, yawRate: 9, accel: 0, dt: 1, gradeDeg: 0 });
+  updateGpsReference(state, { pitch: 8, roll: 0, speed: 2, yawRate: 0, accel: 0, dt: 1, gradeDeg: 0 });
+  if (state.dP !== 0 || state.n !== 0) throw new Error('offset must not move on non-steady samples');
+});
+test('gps reference: learns an inverted mount from rolling hills and flips the sign', () => {
+  const state = createGpsReference(null); let flipped = false;
+  for (let i = 0; i < 160; i += 1) {
+    const grade = 3.4 * Math.sin(i / 9);
+    const r = updateGpsReference(state, { pitch: -grade, roll: 0, speed: 20, yawRate: 0, accel: 0, dt: 1, gradeDeg: grade });
+    flipped = flipped || r.flipped;
+  }
+  const shown = applyGpsReference(state, -3, 0).pitch;
+  if (!flipped || state.sg !== -1 || shown < 2) throw new Error(`flipped=${flipped} sg=${state.sg} shown=${shown.toFixed(2)}`);
+});
+test('gps reference: restores saved offsets and rejects malformed saved data', () => {
+  const ok = createGpsReference({ dP: 2.5, dR: -1, sg: -1, n: 40 });
+  if (ok.dP !== 2.5 || ok.sg !== -1 || ok.n !== 40) throw new Error('saved offsets not restored');
+  const bad = createGpsReference({ dP: 'x', dR: 0, sg: 5 });
+  if (bad.dP !== 0 || bad.sg !== 1) throw new Error('malformed data must fall back to defaults');
+});
+
+
+// ---- Driver score v2: synthetic drivers (seeded, kinematic), clean and noisy GPS ----
+function driveSim(style, { minutes = 30, noise = false, seed = 1, limit = null } = {}) {
+  let state = seed * 7919; const rnd = () => { state = (state * 16807) % 2147483647; return state / 2147483647; };
+  const gauss = () => { let u = 0; for (let i = 0; i < 6; i += 1) u += rnd(); return (u - 3) / Math.sqrt(0.5); };
+  const M = 111320, out = []; let x = 0, y = 0, hd = 90, v = 0, target = style.cruise;
+  for (let i = 0; i < minutes * 60; i += 1) {
+    if (i % 25 === 0) target = style.cruise * (0.55 + 0.45 * rnd()) * (1 + 0.1 * style.pace);
+    if (style.turnEvery && (i % style.turnEvery >= style.turnEvery - 6 || i % style.turnEvery < 3)) target = Math.min(target, style.turnSpeed);
+    if (style.stopEvery && i % style.stopEvery === 0) target = 0;
+    if (style.stopEvery && i % style.stopEvery > 12 && i % style.stopEvery < 15) target = style.cruise;
+    let a = target > v ? Math.min(style.accel, target - v) : Math.max(-style.decel, target - v);
+    if (style.hardEvery && i % style.hardEvery === 0 && v > 8) a = -style.hardDecel;
+    if (style.hardEvery && i % style.hardEvery === 3 && v < 8) a = style.hardAccel;
+    v = Math.max(0, v + a);
+    const w = style.turnEvery && i % style.turnEvery < 3 && v > 3 ? (style.turnDeg / 3) * (rnd() > 0.5 ? 1 : -1) : 0;
+    hd = (hd + w + 360) % 360;
+    x += v * Math.sin(hd * Math.PI / 180); y += v * Math.cos(hd * Math.PI / 180);
+    const n = noise ? { p: 3.5, s: 0.25, h: 3 } : { p: 0, s: 0, h: 0 };
+    out.push(normaliseSample({ timestamp: 1700000000000 + i * 1000,
+      gps: { latitude: 12.9716 + y / M + n.p * gauss() / M, longitude: 77.59 + x / (M * 0.974) + n.p * gauss() / M, accuracy: noise ? 6 + 4 * rnd() : 5 },
+      vehicle: { speed: Math.max(0, (v + n.s * gauss()) * 3.6), heading: v > 1 ? (hd + n.h * gauss() + 360) % 360 : null, altitude: 900, gradient: 0 },
+      road: { speedLimit: limit, speedLimitSource: limit ? 'osm' : null } }));
+  }
+  return out;
+}
+const STYLES = {
+  smooth: { cruise: 13, accel: 1.0, decel: 1.2, pace: 0, stopEvery: 120, turnEvery: 70, turnDeg: 90, turnSpeed: 4.5, hardEvery: 0 },
+  typical: { cruise: 15, accel: 1.6, decel: 2.0, pace: 0.1, stopEvery: 100, turnEvery: 60, turnDeg: 90, turnSpeed: 7, hardEvery: 300, hardDecel: 3.4, hardAccel: 2.7 },
+  aggressive: { cruise: 18, accel: 2.8, decel: 3.4, pace: 0.25, stopEvery: 80, turnEvery: 45, turnDeg: 90, turnSpeed: 11, hardEvery: 60, hardDecel: 5.0, hardAccel: 3.6 }
+};
+const assess = (style, options) => { const samples = driveSim(style, options); const events = detectEvents(samples); return { events, safety: calculateScore(samples, events), control: calculateControlScore(samples) }; };
+test('driver score: smooth > typical > aggressive on clean and noisy GPS, by clear margins', () => {
+  for (const noise of [false, true]) {
+    const smooth = assess(STYLES.smooth, { noise }), typical = assess(STYLES.typical, { noise }), aggressive = assess(STYLES.aggressive, { noise });
+    if (!(smooth.safety.score - typical.safety.score >= 8 && typical.safety.score - aggressive.safety.score >= 25)) throw new Error(`safety order/margin failed (noise=${noise}): ${smooth.safety.score}/${typical.safety.score}/${aggressive.safety.score}`);
+    if (!(smooth.control.score - typical.control.score >= 3 && typical.control.score - aggressive.control.score >= 10)) throw new Error(`performance order/margin failed (noise=${noise}): ${smooth.control.score}/${typical.control.score}/${aggressive.control.score}`);
+  }
+});
+test('driver score: a smooth driver produces no false hard-braking, acceleration or cornering events', () => {
+  const smooth = assess(STYLES.smooth, { noise: true, seed: 3 });
+  const bad = smooth.events.filter(event => event.eventType.startsWith('possible_'));
+  if (bad.length) throw new Error(`${bad.length} false events: ${bad.map(event => event.eventType).join(', ')}`);
+});
+test('driver score: GPS noise moves a score by 5 points or less', () => {
+  for (const style of Object.values(STYLES)) {
+    const clean = assess(style, { seed: 2 }), noisy = assess(style, { noise: true, seed: 2 });
+    if (Math.abs(clean.safety.score - noisy.safety.score) > 5 || Math.abs(clean.control.score - noisy.control.score) > 5) throw new Error(`noise shift too large: ${clean.safety.score}->${noisy.safety.score}, ${clean.control.score}->${noisy.control.score}`);
+  }
+});
+test('driver score: without speed-limit data speed is not assessed and the total is rescaled (no free points)', () => {
+  const result = assess(STYLES.aggressive, {}).safety;
+  if (result.speedAssessed || result.components.speedDiscipline !== null) throw new Error('speed must not be assessed without limit data');
+  if (result.score > 25) throw new Error(`aggressive driving should not score ${result.score} just because limits are unknown`);
+  const withLimits = assess(STYLES.smooth, { limit: 50 }).safety;
+  if (!withLimits.speedAssessed || withLimits.components.speedDiscipline !== 35) throw new Error('limit data should be assessed and a smooth driver should keep full speed points');
+});
+test('driver score: short trips are scored but not marked comparable', () => {
+  const short = assess(STYLES.smooth, { minutes: 6 }).safety, long = assess(STYLES.smooth, { minutes: 30 }).safety;
+  if (short.comparable || !long.comparable) throw new Error(`comparable flags wrong: short=${short.comparable} long=${long.comparable} (${short.distanceKm} km / ${long.distanceKm} km)`);
 });
 
 document.getElementById('out').textContent = results.join('\n')

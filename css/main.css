@@ -65,7 +65,7 @@
 }
 
 .bar {
-  grid-template-columns: 1.2fr repeat(4, minmax(0, .8fr));
+  grid-template-columns: 1.2fr repeat(3, minmax(0, .8fr));
   gap: 5px;
 }
 

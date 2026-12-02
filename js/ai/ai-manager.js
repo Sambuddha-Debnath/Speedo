@@ -31,7 +31,7 @@ async function migrateLegacyTrips(){
   }
   try{localStorage.setItem('speedo.ai.migration.v1','done');}catch{}
 }
-async function startTrip(meta={}){if(activeTrip)return activeTrip;activeTrip=await createTrip({startTime:meta.timestamp||Date.now(),simulated:!!meta.simulated});sampleCount=0;worker?.postMessage({type:'RESET'});emit('speedo-ai-trip-state',{recording:true,tripId:activeTrip.tripId});return activeTrip;}
+async function startTrip(meta={}){if(activeTrip)return activeTrip;activeTrip=await createTrip({startTime:meta.timestamp||Date.now(),simulated:!!meta.simulated,driver:String(meta.driver||'Me').slice(0,16)});sampleCount=0;worker?.postMessage({type:'RESET'});emit('speedo-ai-trip-state',{recording:true,tripId:activeTrip.tripId});return activeTrip;}
 async function onSample(raw){if(!activeTrip||sampleCount>=20000)return;const sample=normaliseSample(raw);const tripId=activeTrip.tripId;sampleCount++;worker?.postMessage({type:'SAMPLE',payload:sample});writeQueue=writeQueue.then(()=>saveSample(tripId,sample)).catch(e=>{reportError(e,'Trip sample could not be saved');});}
 async function stopTrip(meta={}){if(!activeTrip)return null;const trip=activeTrip;activeTrip=null;await writeQueue;const samples=await getSamples(trip.tripId);const updated={...trip,endTime:meta.timestamp||Date.now(),status:'completed',totalSamples:samples.length};await updateTrip(updated);let report=null;if(samples.length>=5)report=await analyseTrip(updated,samples);await refreshDriverProfile();emit('speedo-ai-trip-state',{recording:false,tripId:trip.tripId,report});return report;}
 window.addEventListener('speedo:trip-start',e=>startTrip(e.detail||{}).catch(error=>reportError(error,'Trip could not start')));
