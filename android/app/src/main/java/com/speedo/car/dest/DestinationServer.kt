@@ -1,0 +1,220 @@
+package com.speedo.car.dest
+
+import com.speedo.car.Glance
+import com.speedo.core.Destination
+import com.speedo.core.DestinationParser
+import com.speedo.core.DestinationRequest
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * A tiny web server on the iPhone hotspot network, so the iPhone can send a destination:
+ * - Safari: open http://<speedo address>:8765 and type where to go;
+ * - Shortcut: "Get contents of URL" http://<address>:8765/go?q=<Shortcut Input> (works from the
+ *   share sheet of Apple Maps or Google Maps);
+ * - POST /destination with JSON {"lat":..,"lon":..,"name":".."} or {"q":"..."}.
+ */
+class DestinationServer(private val port: Int = PORT) {
+    @Volatile private var socket: ServerSocket? = null
+    @Volatile private var stopped = false
+    private val pool: ExecutorService = Executors.newCachedThreadPool()
+
+    fun start() {
+        pool.execute {
+            try {
+                val s = ServerSocket()
+                s.reuseAddress = true
+                s.bind(InetSocketAddress(port))
+                socket = s
+                Glance.log("Destination server listening on port $port")
+                while (!stopped) {
+                    val client = s.accept()
+                    pool.execute { handle(client) }
+                }
+            } catch (e: Exception) {
+                if (!stopped) Glance.log("Destination server stopped: ${e.message}")
+            }
+        }
+    }
+
+    fun stop() {
+        stopped = true
+        runCatching { socket?.close() }
+        pool.shutdownNow()
+    }
+
+    private fun handle(client: Socket) {
+        client.use { c ->
+            runCatching {
+                c.soTimeout = 15_000
+                val input = BufferedInputStream(c.getInputStream())
+                val requestLine = readLine(input) ?: return
+                val headers = HashMap<String, String>()
+                while (true) {
+                    val line = readLine(input) ?: break
+                    if (line.isEmpty()) break
+                    val i = line.indexOf(':')
+                    if (i > 0) headers[line.substring(0, i).trim().lowercase()] = line.substring(i + 1).trim()
+                }
+                val parts = requestLine.split(' ')
+                val method = parts.getOrNull(0).orEmpty()
+                val target = parts.getOrNull(1).orEmpty()
+                val length = headers["content-length"]?.toIntOrNull()?.coerceIn(0, 65_536) ?: 0
+                val body = if (length > 0) String(readBytes(input, length), Charsets.UTF_8) else ""
+                val path = target.substringBefore('?')
+                val params = query(target.substringAfter('?', ""))
+                val (status, type, response) = route(method, path, params, headers["content-type"].orEmpty(), body)
+                val bytes = response.toByteArray(Charsets.UTF_8)
+                val out = c.getOutputStream()
+                out.write(
+                    ("HTTP/1.1 $status\r\nContent-Type: $type; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n" +
+                        "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII),
+                )
+                out.write(bytes)
+                out.flush()
+            }.onFailure { Glance.log("Destination request failed: ${it.message}") }
+        }
+    }
+
+    private fun route(method: String, path: String, params: Map<String, String>, contentType: String, body: String): Triple<String, String, String> {
+        return when {
+            method == "GET" && (path == "/" || path == "/index.html") -> Triple("200 OK", "text/html", page(null, null))
+            method == "GET" && path == "/status" -> Triple("200 OK", "application/json", status())
+            method == "GET" && path == "/go" -> {
+                val result = receive(fromParams(params))
+                if (params["format"] == "text") {
+                    Triple(if (result.isSuccess) "200 OK" else "422 Unprocessable Entity", "text/plain", message(result))
+                } else {
+                    Triple("200 OK", "text/html", page(result, params["q"]))
+                }
+            }
+            method == "POST" && (path == "/destination" || path == "/go") -> {
+                val request = if (contentType.contains("json") || body.trimStart().startsWith("{")) {
+                    runCatching { fromJson(JSONObject(body)) }.getOrNull()
+                } else if (contentType.contains("form")) {
+                    fromParams(query(body))
+                } else {
+                    DestinationParser.parse(body)
+                }
+                val result = receive(request)
+                Triple(if (result.isSuccess) "200 OK" else "422 Unprocessable Entity", "text/plain", message(result))
+            }
+            else -> Triple("404 Not Found", "text/plain", "Not found")
+        }
+    }
+
+    private fun fromParams(p: Map<String, String>): DestinationRequest? {
+        val lat = p["lat"]?.toDoubleOrNull()
+        val lon = p["lon"]?.toDoubleOrNull() ?: p["lng"]?.toDoubleOrNull()
+        if (lat != null && lon != null) return DestinationRequest.Resolved(Destination(lat, lon, p["name"]))
+        return DestinationParser.parse(p["q"] ?: p["url"] ?: p["text"])
+    }
+
+    private fun fromJson(j: JSONObject): DestinationRequest? {
+        if (j.has("lat") && (j.has("lon") || j.has("lng"))) {
+            return DestinationRequest.Resolved(
+                Destination(j.getDouble("lat"), if (j.has("lon")) j.getDouble("lon") else j.getDouble("lng"), j.optString("name").ifBlank { null }),
+            )
+        }
+        return DestinationParser.parse(j.optString("q").ifBlank { j.optString("url") }.ifBlank { j.optString("text") })
+    }
+
+    private fun receive(request: DestinationRequest?): Result<Destination> {
+        if (request == null) return Result.failure(IllegalArgumentException("Nothing to go to: type a place, an address or paste a maps link."))
+        return runCatching { DestinationResolver.resolve(request, Glance.state.value.gps) }
+            .onSuccess {
+                val time = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+                Glance.setDestination(it, "Sent from the iPhone at $time")
+                Glance.log("Destination received: ${it.label()}")
+            }
+            .onFailure { Glance.log("Destination not found: ${it.message}") }
+    }
+
+    private fun message(r: Result<Destination>): String =
+        r.fold({ "Sent to Speedo: ${it.label()}" }, { it.message ?: "Couldn't find that place" })
+
+    private fun status(): String {
+        val s = Glance.state.value
+        return JSONObject()
+            .put("iphoneLink", s.link.phase.name)
+            .put("destination", s.destination?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("name", it.name) } ?: JSONObject.NULL)
+            .toString()
+    }
+
+    private fun page(result: Result<Destination>?, typed: String?): String {
+        val note = when {
+            result == null -> ""
+            result.isSuccess -> """<p class="ok">✓ ${esc(message(result))}</p>"""
+            else -> """<p class="bad">${esc(message(result))}</p>"""
+        }
+        val current = Glance.state.value.destination?.let { """<p class="muted">Now going to: ${esc(it.label())}</p>""" } ?: ""
+        return """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><title>Send to Speedo</title>
+<style>
+body{margin:0;font:17px -apple-system,system-ui,sans-serif;background:#0e1116;color:#f2f4f7;padding:24px 16px}
+h1{font-size:24px;margin:0 0 16px}
+form{display:flex;gap:8px}
+input{flex:1;font-size:18px;padding:14px;border-radius:12px;border:1px solid #2a3240;background:#171c24;color:#f2f4f7}
+button{font-size:18px;padding:14px 18px;border:0;border-radius:12px;background:#4c8dff;color:#fff;font-weight:600}
+.ok{color:#3bc47a}.bad{color:#e5484d}.muted{color:#9aa4b2;font-size:15px}
+</style></head><body>
+<h1>Send a destination to Speedo</h1>
+<form action="/go" method="get"><input name="q" placeholder="Place, address, or a maps link" value="${esc(if (result?.isSuccess == true) "" else typed.orEmpty())}" autofocus><button>Send</button></form>
+$note$current
+<p class="muted">Tip: Share → Add to Home Screen keeps this page one tap away.</p>
+</body></html>"""
+    }
+
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+    private fun query(q: String): Map<String, String> {
+        if (q.isEmpty()) return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (part in q.split('&')) {
+            if (part.isEmpty()) continue
+            val k = runCatching { URLDecoder.decode(part.substringBefore('='), "UTF-8") }.getOrDefault(part)
+            val v = runCatching { URLDecoder.decode(part.substringAfter('=', ""), "UTF-8") }.getOrDefault("")
+            if (k !in out) out[k] = v
+        }
+        return out
+    }
+
+    private fun readLine(input: InputStream): String? {
+        val buf = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (buf.size() == 0) null else buf.toString("UTF-8")
+            if (b == '\n'.code) break
+            if (b != '\r'.code) buf.write(b)
+            if (buf.size() > 16_384) break
+        }
+        return buf.toString("UTF-8")
+    }
+
+    private fun readBytes(input: InputStream, length: Int): ByteArray {
+        val out = ByteArray(length)
+        var read = 0
+        while (read < length) {
+            val n = input.read(out, read, length - read)
+            if (n < 0) break
+            read += n
+        }
+        return if (read == length) out else out.copyOf(read)
+    }
+
+    companion object {
+        const val PORT = 8765
+    }
+}

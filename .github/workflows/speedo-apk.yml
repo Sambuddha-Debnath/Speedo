@@ -1,0 +1,64 @@
+name: Speedo APK
+
+on:
+  push:
+    branches: [speedo-apk]
+    paths:
+      - "android/**"
+      - ".github/workflows/speedo-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: speedo-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests and APK
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace :core:test :app:assembleDebug 2>&1 | tee build.log
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          # Turn compiler errors and failed tests into annotations, readable without the log.
+          lines=$(grep -E '^e: |error:|FAILED|What went wrong|^> |Exception|expected:' build.log | grep -v '^> Task' | head -80 || true)
+          if [ -z "$lines" ]; then lines=$(tail -60 build.log); fi
+          msg=$(printf '%s\n' "$lines" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Speedo APK build failed::${msg}"
+
+      - name: Publish test APK
+        if: success() && github.ref == 'refs/heads/speedo-apk'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk speedo-car.apk
+          notes="Test build ${GITHUB_RUN_NUMBER} from commit ${GITHUB_SHA::7}. Install on the Realme: download speedo-car.apk, open it, allow installing from this source."
+          if ! gh release view speedo-apk-latest >/dev/null 2>&1; then
+            gh release create speedo-apk-latest --prerelease --target "${GITHUB_SHA}" \
+              --title "Speedo APK (latest test build)" --notes "$notes"
+          fi
+          gh release upload speedo-apk-latest speedo-car.apk --clobber
+          gh release edit speedo-apk-latest --notes "$notes"
+          echo "::notice title=APK published::https://github.com/${GITHUB_REPOSITORY}/releases/download/speedo-apk-latest/speedo-car.apk"
