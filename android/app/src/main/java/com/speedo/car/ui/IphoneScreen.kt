@@ -45,13 +45,13 @@ fun IphoneScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
     val log by Glance.log.collectAsState()
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         // Scan to send places.
-        Panel(Modifier.weight(0.9f).fillMaxHeight(), padding = 16.dp) {
+        Panel(Modifier.weight(1.1f).fillMaxHeight(), padding = 16.dp) {
             Label("Send places from the iPhone")
             val address = state.network.address
             if (address != null) {
                 val url = "http://$address:${DestinationServer.PORT}"
                 Row(Modifier.weight(1f).padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QrCode(url, Modifier.fillMaxHeight())
+                    QrCode(url, Modifier.width(210.dp))
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text("Scan with the iPhone camera", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
