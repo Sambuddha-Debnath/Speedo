@@ -23,17 +23,20 @@ object RouteClient {
     /** Lanes per step for the turn card, when OSRM gives them: "left", "straight", "right"... */
     data class Lanes(val stepIndex: Int, val lanes: List<Pair<List<String>, Boolean>>)
 
-    data class Result(val route: Route, val lanes: Map<Int, List<Pair<List<String>, Boolean>>>)
+    data class Result(val route: Route, val lanes: Map<Int, List<Pair<List<String>, Boolean>>>, val tolls: Boolean = false)
 
     /** Where the last route is kept, so a dead zone at the start of a drive still has guidance. */
     @Volatile var cacheFile: java.io.File? = null
 
-    fun fetch(from: LatLon, to: LatLon, bearing: Double? = null): Result {
+    fun fetch(from: LatLon, to: LatLon, bearing: Double? = null): Result = fetchAll(from, to, bearing, alternatives = false).first()
+
+    /** The best route and up to two alternatives, each marked when it uses a toll road. */
+    fun fetchAll(from: LatLon, to: LatLon, bearing: Double? = null, alternatives: Boolean = true): List<Result> {
         var last: Exception? = null
         for (base in servers) {
             try {
-                val body = get(url(base, from, to, bearing))
-                val result = parse(body)
+                val body = get(url(base, from, to, bearing, alternatives))
+                val result = parseAll(body)
                 runCatching { cacheFile?.writeText(JSONObject().put("lat", to.lat).put("lon", to.lon).put("body", body).toString()) }
                 return result
             } catch (e: Exception) {
@@ -42,7 +45,7 @@ object RouteClient {
         }
         cached(to)?.let {
             com.speedo.car.Glance.log("No internet for routing: using the saved route")
-            return it
+            return listOf(it)
         }
         throw last ?: IllegalStateException("No route")
     }
@@ -53,10 +56,10 @@ object RouteClient {
         if (d > 0.1) null else parse(j.getString("body"))
     }.getOrNull()
 
-    private fun url(base: String, from: LatLon, to: LatLon, bearing: Double?): String {
+    private fun url(base: String, from: LatLon, to: LatLon, bearing: Double?, alternatives: Boolean): String {
         val coords = String.format(Locale.US, "%.6f,%.6f;%.6f,%.6f", from.lon, from.lat, to.lon, to.lat)
         val b = bearing?.let { String.format(Locale.US, "&bearings=%d,45;", it.toInt().mod(360)) } ?: ""
-        return "$base$coords?overview=full&geometries=polyline6&steps=true&alternatives=false$b"
+        return "$base$coords?overview=full&geometries=polyline6&steps=true&alternatives=${if (alternatives) "3" else "false"}$b"
     }
 
     private fun get(url: String): String {
@@ -72,10 +75,17 @@ object RouteClient {
         }
     }
 
-    fun parse(body: String): Result {
+    fun parse(body: String): Result = parseAll(body).first()
+
+    fun parseAll(body: String): List<Result> {
         val json = JSONObject(body)
         if (json.optString("code") != "Ok") error(json.optString("message", "No route found"))
-        val r = json.getJSONArray("routes").getJSONObject(0)
+        val routes = json.getJSONArray("routes")
+        return (0 until minOf(3, routes.length())).map { parseRoute(routes.getJSONObject(it)) }
+    }
+
+    private fun parseRoute(r: JSONObject): Result {
+        var tolls = false
         val geometry = Polyline.decode(r.getString("geometry"), 6)
         val steps = ArrayList<RouteStep>()
         val lanes = HashMap<Int, List<Pair<List<String>, Boolean>>>()
@@ -103,6 +113,12 @@ object RouteClient {
                 )
                 // Lanes are given at the intersection where the maneuver happens.
                 val inters = s.optJSONArray("intersections")
+                if (!tolls && inters != null) {
+                    for (k in 0 until inters.length()) {
+                        val cls = inters.optJSONObject(k)?.optJSONArray("classes") ?: continue
+                        if ((0 until cls.length()).any { cls.optString(it) == "toll" }) { tolls = true; break }
+                    }
+                }
                 val first = inters?.optJSONObject(0)?.optJSONArray("lanes")
                 if (first != null && first.length() > 1) {
                     lanes[steps.size - 1] = (0 until first.length()).map { k ->
@@ -114,6 +130,6 @@ object RouteClient {
                 }
             }
         }
-        return Result(Route(geometry, r.optDouble("distance"), r.optDouble("duration"), steps), lanes)
+        return Result(Route(geometry, r.optDouble("distance"), r.optDouble("duration"), steps), lanes, tolls)
     }
 }

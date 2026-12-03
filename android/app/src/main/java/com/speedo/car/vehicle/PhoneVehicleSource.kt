@@ -106,8 +106,29 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
             }
             Glance.log("Location: Android GPS and network providers")
         }
+        // GPS altitude is above the ellipsoid, about 86 m below sea-level height around Bengaluru.
+        // The GPS chip's own NMEA sentences carry the geoid separation, so heights read like a map.
+        runCatching { locations?.addNmeaListener(nmea, handler) }
         if (locations != null && !androidx.core.location.LocationManagerCompat.isLocationEnabled(locations)) Glance.log("Location is off in the phone's quick settings: turn it on for speed and the map")
         handler.postDelayed(noFixCheck, 30_000L)
+    }
+
+    @Volatile private var geoidSepM: Double? = null
+
+    private val nmea = android.location.OnNmeaMessageListener { message, _ ->
+        // $GPGGA,time,lat,N,lon,E,fix,sats,hdop,alt,M,sep,M,...
+        if (message.length > 6 && message.substring(3, 6) == "GGA") {
+            val f = message.split(',')
+            f.getOrNull(11)?.toDoubleOrNull()?.let { if (it in -120.0..120.0) geoidSepM = it }
+        }
+    }
+
+    /** Height above sea level: Android's own value on 14+, else GPS height minus the geoid separation. */
+    private fun seaLevelAltitude(l: Location): Double? {
+        if (!l.hasAltitude()) return null
+        if (android.os.Build.VERSION.SDK_INT >= 34 && l.hasMslAltitude()) return l.mslAltitudeMeters
+        val sep = geoidSepM ?: return l.altitude
+        return l.altitude - sep
     }
 
     private val noFixCheck = Runnable {
@@ -136,6 +157,7 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
         if (!started) return
         handler.removeCallbacks(noFixCheck)
         runCatching { fused?.removeLocationUpdates(fusedCallback) }
+        runCatching { locations?.removeNmeaListener(nmea) }
         fused = null
         usingManager = false
         runCatching { locations?.removeUpdates(listener) }
@@ -180,7 +202,7 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
             lon = l.longitude,
             speedKmh = speedKmh,
             headingDeg = bearing,
-            altitudeM = if (l.hasAltitude()) l.altitude else null,
+            altitudeM = seaLevelAltitude(l),
             accuracyM = if (l.hasAccuracy()) l.accuracy.toDouble() else null,
         )
         var snap = estimator.feed(sample)

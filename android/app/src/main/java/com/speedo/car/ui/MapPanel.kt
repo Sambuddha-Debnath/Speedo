@@ -111,6 +111,16 @@ class MapHolder(context: Context) {
             style.addSource(GeoJsonSource(ROUTE_SOURCE))
             style.addSource(GeoJsonSource(TRACK_SOURCE))
             style.addSource(GeoJsonSource(JOIN_SOURCE))
+            style.addSource(GeoJsonSource(ALT_SOURCE))
+            style.addLayer(
+                LineLayer(ALT_LAYER, ALT_SOURCE).withProperties(
+                    PropertyFactory.lineColor("#8A96A8"),
+                    PropertyFactory.lineWidth(6f),
+                    PropertyFactory.lineOpacity(0.8f),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+            )
             style.addLayer(
                 LineLayer(JOIN_LAYER, JOIN_SOURCE).withProperties(
                     PropertyFactory.lineColor("#4C8DFF"),
@@ -145,6 +155,7 @@ class MapHolder(context: Context) {
             )
             enableLocation(m, style)
             drawLine(ROUTE_SOURCE, route)
+            showAlternatives(alts)
             drawLine(TRACK_SOURCE, track)
             frameTrack(track)
             applyDestination(moveCamera = route == null && track == null)
@@ -172,6 +183,16 @@ class MapHolder(context: Context) {
             drawLine(JOIN_SOURCE, null)
             map?.let { camera(it, zoom = null, tilt = 0.0, top = 0.0) }
         }
+    }
+
+    private var alts: List<List<LatLon>>? = null
+
+    /** Other routes on offer, drawn grey under the chosen one. */
+    fun showAlternatives(lines: List<List<LatLon>>?) {
+        alts = lines
+        val source = map?.style?.getSourceAs<GeoJsonSource>(ALT_SOURCE) ?: return
+        val features = lines.orEmpty().filter { it.size >= 2 }.map { pts -> Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })) }
+        source.setGeoJson(FeatureCollection.fromFeatures(features))
     }
 
     /** A past trip, drawn and framed on the map. */
@@ -369,6 +390,8 @@ class MapHolder(context: Context) {
         private const val ROUTE_CASING = "speedo-route-casing"
         private const val TRACK_LAYER = "speedo-track-line"
         private const val JOIN_SOURCE = "speedo-join"
+        private const val ALT_SOURCE = "speedo-alts"
+        private const val ALT_LAYER = "speedo-alts-line"
         private const val JOIN_LAYER = "speedo-join-line"
     }
 }
@@ -409,11 +432,13 @@ fun MapPanel(
     route: List<LatLon>? = null,
     guiding: Boolean = false,
     night: Boolean = true,
+    alternatives: List<List<LatLon>>? = null,
 ) {
     AndroidView(factory = { holder.view }, modifier = modifier)
     LaunchedEffect(night) { holder.applyStyle(night) }
     LaunchedEffect(destination) { holder.showDestination(destination) }
     LaunchedEffect(route, guiding) { holder.showRoute(route, guiding) }
+    LaunchedEffect(alternatives) { holder.showAlternatives(alternatives) }
     LaunchedEffect(holder) {
         com.speedo.car.Glance.state.map { it.gps }.distinctUntilChanged().collect { fix -> fix?.let(holder::showFix) }
     }

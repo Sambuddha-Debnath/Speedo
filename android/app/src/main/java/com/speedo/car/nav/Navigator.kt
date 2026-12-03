@@ -19,6 +19,9 @@ import java.util.concurrent.Executors
 
 enum class NavPhase { ROUTING, WAITING_FOR_GPS, GUIDING, REROUTING, ARRIVED, FAILED }
 
+/** One of the routes offered at the start: the fastest first. */
+data class RouteOption(val route: Route, val lanes: Map<Int, List<Pair<List<String>, Boolean>>>, val tolls: Boolean)
+
 data class NavState(
     val destination: Destination,
     val phase: NavPhase,
@@ -28,6 +31,9 @@ data class NavState(
     val message: String? = null,
     val muted: Boolean = false,
     val arrivalAtMillis: Long? = null,
+    /** Routes offered at the start (fastest first) and the one being followed. */
+    val options: List<RouteOption> = emptyList(),
+    val chosen: Int = 0,
 )
 
 /**
@@ -86,6 +92,18 @@ class Navigator(private val context: Context) {
         route(fix, destination, reroute = false)
     }
 
+    /** Switches to another of the routes offered at the start. */
+    fun choose(index: Int) {
+        val nav = Glance.state.value.nav ?: return
+        val option = nav.options.getOrNull(index) ?: return
+        if (index == nav.chosen) return
+        tracker = RouteTracker(option.route)
+        announcer.reset()
+        Glance.update { s -> s.copy(nav = s.nav?.copy(route = option.route, lanes = option.lanes, chosen = index, progress = null)) }
+        Glance.log("Route ${index + 1} chosen: ${"%.1f".format(option.route.distanceM / 1000)} km, ${(option.route.durationS / 60).toInt()} min${if (option.tolls) ", tolls" else ""}")
+        Glance.state.value.gps?.let { guide(it, Glance.state.value.nav ?: return) }
+    }
+
     fun stop() {
         generation++
         tracker = null
@@ -116,15 +134,20 @@ class Navigator(private val context: Context) {
         Glance.update { s -> s.copy(nav = s.nav?.copy(phase = if (reroute) NavPhase.REROUTING else NavPhase.ROUTING, message = if (reroute) "Rerouting…" else "Finding a route…")) }
         if (reroute) say("Rerouting")
         worker.execute {
-            val result = runCatching { RouteClient.fetch(LatLon(fix.lat, fix.lon), LatLon(destination.lat, destination.lon), fix.bearing?.toDouble()) }
+            val result = runCatching {
+                RouteClient.fetchAll(LatLon(fix.lat, fix.lon), LatLon(destination.lat, destination.lon), fix.bearing?.toDouble(), alternatives = !reroute)
+            }
             main.post {
                 if (gen != generation) return@post
-                result.onSuccess { r ->
+                result.onSuccess { all ->
+                    val r = all.first()
+                    val options = if (reroute) Glance.state.value.nav?.options.orEmpty() else all.map { RouteOption(it.route, it.lanes, it.tolls) }
                     tracker = RouteTracker(r.route).also { if (reroute) it.markJoined() }
                     announcer.reset()
                     val first = r.route.steps.getOrNull(1)?.instruction
                     Glance.update { s ->
-                        s.copy(nav = s.nav?.copy(phase = NavPhase.GUIDING, route = r.route, lanes = r.lanes, message = null, progress = null))
+                        s.copy(nav = s.nav?.copy(phase = NavPhase.GUIDING, route = r.route, lanes = r.lanes, message = null, progress = null,
+                            options = options, chosen = if (reroute) -1 else 0))
                     }
                     Glance.log("Route: ${"%.1f".format(r.route.distanceM / 1000)} km, ${(r.route.durationS / 60).toInt()} min")
                     if (!reroute && first != null) say("Starting route. ${first}.")

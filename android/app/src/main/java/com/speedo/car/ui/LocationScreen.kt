@@ -1,5 +1,7 @@
 package com.speedo.car.ui
 
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.StrokeCap
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -261,7 +263,7 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
                     val map = rememberMapHolder()
                     MapPanel(map, state.destination, Modifier.fillMaxSize(), route = state.nav?.route?.geometry, guiding = state.nav != null, night = state.night)
                 }
-                "Terrain" -> Terrain(elevation, night, Modifier.fillMaxSize())
+                "Terrain" -> Terrain(elevation, night, Modifier.fillMaxSize(), v.gradePct)
                 else -> Unit
             }
             val sceneText = if (LocationSetup.scene == "Map") Palette.text else if (night) Color.White else Color(0xFF0E1113)
@@ -367,7 +369,16 @@ private fun HomeSetupCompass(deg: Double) = Tile.compass(deg)
  * the car as a dot at its end. Night gets a moon and stars, day a sun.
  */
 @Composable
-private fun Terrain(profile: List<Pair<Double, Double>>, night: Boolean, modifier: Modifier) {
+private fun Terrain(profile: List<Pair<Double, Double>>, night: Boolean, modifier: Modifier, gradePct: Double? = null) {
+    // Each new 50 m point slides the hill left smoothly, so the climb you've driven scrolls past.
+    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(profile.size) {
+        slide.snapTo(1f)
+        slide.animateTo(0f, androidx.compose.animation.core.tween(1_200, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+    }
+    val tilt by androidx.compose.animation.core.animateFloatAsState(
+        ((gradePct ?: 0.0) * 1.6).coerceIn(-25.0, 25.0).toFloat(), androidx.compose.animation.core.tween(800), label = "grade",
+    )
     Canvas(modifier) {
         val w = size.width
         val hgt = size.height
@@ -401,20 +412,27 @@ private fun Terrain(profile: List<Pair<Double, Double>>, night: Boolean, modifie
             listOf(0f to 0.72f, 0.18f to 0.6f, 0.34f to 0.68f, 0.5f to 0.58f, 0.7f to 0.66f, 0.86f to 0.56f, 1f to 0.64f),
             if (night) Color(0xFF344252) else Color(0xFF8FB09A),
         )
-        // Front hill: the drive's own altitude, newest at 78% across.
+        // Front hill: the drive's own altitude (last ~3 km), newest at 78% across, then the road ahead at the current grade.
         val front = if (night) Color(0xFF3F4F60) else Color(0xFF6E9A72)
-        val pts = profile.takeLast(80)
+        val trail = if (night) Color(0xFF8FB8FF) else Color(0xFF2E5FA8)
+        val pts = profile.takeLast(60)
         val carX = w * 0.78f
         val p = Path()
+        val road = Path()
         val car: Offset
         if (pts.size >= 2) {
             val lo = pts.minOf { it.second }
-            val hi = pts.maxOf { it.second }.let { if (it - lo < 20) lo + 20 else it }
-            fun y(alt: Double) = (hgt * 0.86f - ((alt - lo) / (hi - lo)).toFloat() * hgt * 0.2f)
+            val hi = pts.maxOf { it.second }.let { if (it - lo < 8) lo + 8 else it }
+            fun y(alt: Double) = (hgt * 0.9f - ((alt - lo) / (hi - lo)).toFloat() * hgt * 0.38f)
+            val step = carX / (pts.size - 1)
+            val shift = slide.value * step
+            fun x(i: Int) = step * i + shift
             p.moveTo(0f, hgt)
-            pts.forEachIndexed { i, (_, alt) -> p.lineTo(carX * i / (pts.size - 1), y(alt)) }
+            p.lineTo(0f, y(pts.first().second))
+            pts.forEachIndexed { i, (_, alt) -> p.lineTo(x(i), y(alt)); if (i == 0) road.moveTo(x(i), y(alt)) else road.lineTo(x(i), y(alt)) }
             val last = y(pts.last().second)
-            p.lineTo(w, last - hgt * 0.02f)
+            val ahead = (w - carX) * kotlin.math.tan(Math.toRadians(tilt.toDouble())).toFloat()
+            p.lineTo(w, last - ahead)
             p.lineTo(w, hgt)
             p.close()
             car = Offset(carX, last)
@@ -427,7 +445,13 @@ private fun Terrain(profile: List<Pair<Double, Double>>, night: Boolean, modifie
             car = Offset(carX, hgt * 0.775f)
         }
         drawPath(p, front)
-        drawCircle(if (night) Color(0xFF0F1215) else Color.White, 9.dp.toPx(), car)
-        drawCircle(if (night) Color.White else Color(0xFF0E1113), 9.dp.toPx(), car, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+        // The road already driven, drawn as a line that grows with the drive.
+        drawPath(road, trail, style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        // The car, tilted to the current grade.
+        rotate(-tilt, car) {
+            drawRoundRect(if (night) Color.White else Color(0xFF0E1113), Offset(car.x - 14.dp.toPx(), car.y - 11.dp.toPx()), androidx.compose.ui.geometry.Size(28.dp.toPx(), 9.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+            drawCircle(if (night) Color.White else Color(0xFF0E1113), 3.5.dp.toPx(), Offset(car.x - 8.dp.toPx(), car.y - 2.dp.toPx()))
+            drawCircle(if (night) Color.White else Color(0xFF0E1113), 3.5.dp.toPx(), Offset(car.x + 8.dp.toPx(), car.y - 2.dp.toPx()))
+        }
     }
 }

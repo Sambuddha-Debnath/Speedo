@@ -71,7 +71,8 @@ fun HomeScreen(state: GlanceState) {
                 .clip(RoundedCornerShape(if (Ui.fullMap) 0.dp else 18.dp)),
         ) {
             val nav = state.nav
-            MapPanel(map, state.destination, Modifier.fillMaxSize(), route = nav?.route?.geometry, guiding = nav != null, night = state.night)
+            MapPanel(map, state.destination, Modifier.fillMaxSize(), route = nav?.route?.geometry, guiding = nav != null, night = state.night,
+                alternatives = nav?.takeIf { it.chosen >= 0 && (it.progress?.alongM ?: 0.0) < 1_500 }?.let { n -> n.options.filterIndexed { i, _ -> i != n.chosen }.map { it.route.geometry } })
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (Ui.fullMap) MapPill("Back", Icon.CHEVRON_LEFT, { Ui.fullMap = false })
                 if (nav == null) {
@@ -124,12 +125,43 @@ private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> 
                 else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val camera = HomeSetup.cameraBanner && state.cameraAheadM != null
                     if (camera) CameraAlert(state, Modifier.fillMaxWidth())
+                    // At the start of a route, the other routes to choose from (like the big apps); then the tiles.
+                    val choosing = nav != null && nav.options.size > 1 && nav.chosen >= 0 && (nav.progress?.alongM ?: 0.0) < 1_500
+                    if (choosing && !camera && nav != null) RouteChoices(nav)
                     // While navigating there is room for the camera alert or the tiles, not both.
-                    if (nav == null || !camera) TileGrid(state, if (nav != null) 2 else if (HomeSetup.fourTiles) 4 else 2)
+                    else if (nav == null || !camera) TileGrid(state, if (nav != null) 2 else if (HomeSetup.fourTiles) 4 else 2)
                 }
             }
         }
         if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+    }
+}
+
+/** The routes offered at the start: time, distance and tolls; tap one to follow it. */
+@Composable
+private fun RouteChoices(nav: NavState) {
+    val fastest = nav.options.first().route.durationS
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        nav.options.forEachIndexed { i, o ->
+            val on = i == nav.chosen
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) Palette.accent else Palette.panel)
+                    .clickable { Controls.navigator.choose(i) }.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val fg = if (on) Palette.onAccent else Palette.text
+                Text("${(o.route.durationS / 60).toInt()} min", color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    listOfNotNull(
+                        com.speedo.core.Instructions.shortDistance(o.route.distanceM),
+                        if (i == 0) "fastest" else "+${((o.route.durationS - fastest) / 60).toInt().coerceAtLeast(0)} min",
+                        if (o.tolls) "toll" else null,
+                    ).joinToString(" · "),
+                    color = if (on) Palette.onAccent else Palette.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
