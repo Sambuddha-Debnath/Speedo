@@ -183,7 +183,10 @@ class MapHolder(context: Context) {
             navigating = false
             overview = false
             drawLine(JOIN_SOURCE, null)
-            map?.let { camera(it, zoom = null, tilt = 0.0, top = 0.0) }
+            map?.let {
+                if (locationOn) runCatching { it.locationComponent.cameraMode = CameraMode.TRACKING }
+                camera(it, zoom = null, tilt = 0.0, top = 0.0)
+            }
         }
     }
 
@@ -333,16 +336,37 @@ class MapHolder(context: Context) {
         }
         if (kotlin.math.abs(target - lastZoom) >= 0.3) {
             lastZoom = target
-            runCatching { m.animateCamera(CameraUpdateFactory.zoomTo(target), 1_200) }
+            if (locationOn) runCatching { m.locationComponent.zoomWhileTracking(target, 1_200) }
+            else runCatching { m.animateCamera(CameraUpdateFactory.zoomTo(target), 1_200) }
+        }
+        // Without the location layer, move the camera with the car by hand.
+        if (!locationOn) {
+            val at = p.snapped ?: LatLon(fix.lat, fix.lon)
+            runCatching {
+                m.animateCamera(CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder(m.cameraPosition).target(LatLng(at.lat, at.lon)).bearing(p.routeBearing ?: fix.bearing?.toDouble() ?: m.cameraPosition.bearing).build(),
+                ), 900)
+            }
         }
     }
 
-    /** One camera move for zoom, tilt and top padding together (separate moves cancel each other). */
+    /**
+     * Zoom, tilt and top padding. While the location layer is tracking, this uses its own
+     * "while tracking" moves: an ordinary camera move with a target stops the tracking, which left
+     * the map behind the car (no route or car on screen in the emulator run).
+     */
     private fun camera(m: MapLibreMap, zoom: Double?, tilt: Double, top: Double) {
         runCatching {
-            val b = CameraPosition.Builder(m.cameraPosition).tilt(tilt).padding(0.0, top, 0.0, 0.0)
-            zoom?.let { b.zoom(it) }
-            m.animateCamera(CameraUpdateFactory.newCameraPosition(b.build()), 800)
+            if (locationOn) {
+                val lc = m.locationComponent
+                lc.paddingWhileTracking(doubleArrayOf(0.0, top, 0.0, 0.0), 800)
+                lc.tiltWhileTracking(tilt, 800)
+                zoom?.let { lc.zoomWhileTracking(it, 800) }
+            } else {
+                val b = CameraPosition.Builder(m.cameraPosition).tilt(tilt).padding(0.0, top, 0.0, 0.0)
+                zoom?.let { b.zoom(it) }
+                m.animateCamera(CameraUpdateFactory.newCameraPosition(b.build()), 800)
+            }
         }
     }
 

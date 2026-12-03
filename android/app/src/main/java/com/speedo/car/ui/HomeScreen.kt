@@ -258,8 +258,12 @@ private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifie
     val editing = HomeSetup.editing
     val picked = editing && HomeSetup.editSlot == slot
     val (value, unit) = tile.value(state)
+    // The value shrinks to the tile's height, so it is never cut off (it was, while navigating).
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+    val room = maxHeight.value - 16f - 18f
+    val valueSize = minOf(if (big) 36f else 26f, room * 0.78f).coerceAtLeast(14f)
     Column(
-        modifier
+        Modifier.fillMaxSize()
             .clip(RoundedCornerShape(16.dp))
             .background(Palette.panel)
             .then(if (editing) Modifier.border(2.dp, if (picked) Palette.accent else Palette.line, RoundedCornerShape(16.dp)) else Modifier)
@@ -269,9 +273,10 @@ private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifie
     ) {
         Text(tile.label, color = if (picked) Palette.accent else Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, color = Palette.text, fontSize = if (big) 36.sp else 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(value, color = Palette.text, fontSize = valueSize.sp, lineHeight = (valueSize * 1.1f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (unit.isNotEmpty()) Text(" $unit", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp), maxLines = 1)
         }
+    }
     }
 }
 
