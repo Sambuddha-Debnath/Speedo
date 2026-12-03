@@ -63,7 +63,7 @@ import java.util.Locale
 enum class SettingsSection(val title: String, val group: String, val keywords: String) {
     DISPLAY("Display and units", "EVERYWHERE", "day night brightness units km mph clock accent colour text size"),
     ALERTS("Speed alerts", "EVERYWHERE", "limit warn chime voice camera top speed"),
-    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache car bluetooth speaker mic microphone audio"),
+    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache car bluetooth speaker mic microphone audio traffic tomtom toll routes"),
     STARTUP("Start-up", "EVERYWHERE", "power ignition open screen on connect menu home screen"),
     HOME("Home", "SCREENS", "tiles dash speed shape music bar save pin double tap camera"),
     LOCATION("Location", "SCREENS", "scene terrain compass coordinates climbing"),
@@ -333,7 +333,8 @@ private fun ColumnScope.VoiceSection() {
             cleared = true
         }
     }
-    SetRow("Search and routes", "Places: Photon (OpenStreetMap). Routes: OSRM. Both need internet; the last route is kept offline.") {}
+    SetRow("Search and routes", "Places: Photon (OpenStreetMap). Routes: OSRM, with up to 3 choices and tolls marked. Both need internet; the last route is kept offline.") {}
+    TrafficRows()
 }
 
 /** Car Bluetooth, and Speedo's speaker and mic, picked like the device menus in a video call. */
@@ -367,6 +368,30 @@ private fun AudioRows() {
         }
     }
     SetRow("Pair a new device", null) { ActionChip("Bluetooth") { Launcher.openBluetoothSettings(c); tick++ } }
+}
+
+/** Optional live traffic: the person's own free TomTom key turns it on. */
+@Composable
+private fun TrafficRows() {
+    val c = LocalContext.current
+    val t = com.speedo.car.nav.Traffic
+    var draft by remember { mutableStateOf(t.key) }
+    SetRow(
+        "Live traffic (optional)",
+        if (t.enabled) "On: TomTom traffic colours, closures and roadworks on the map, and traffic-aware arrival times"
+        else "Free TomTom key from developer.tomtom.com turns on traffic, closures and roadworks. The key stays on this phone.",
+    ) {
+        androidx.compose.foundation.text.BasicTextField(
+            draft, { draft = it.trim() }, singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(color = Palette.text, fontSize = 14.sp),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(Palette.accent),
+            modifier = Modifier.width(170.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 9.dp),
+            decorationBox = { inner -> if (draft.isEmpty()) Text("Paste key", color = Palette.muted, fontSize = 14.sp); inner() },
+        )
+        Spacer(Modifier.width(8.dp))
+        ActionChip(if (draft.isBlank() && t.enabled) "Remove" else "Save") { t.key = draft; t.save(c) }
+    }
+    if (t.enabled) ToggleRow("Show traffic on the map", null, t.showOnMap) { t.showOnMap = it; t.save(c) }
 }
 
 /** A row whose value opens a menu of choices (for lists too long for a segmented control). */

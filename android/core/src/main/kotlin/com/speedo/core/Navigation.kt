@@ -196,6 +196,16 @@ class RouteTracker(val route: Route) {
         }
     }
 
+    /**
+     * A traffic-aware estimate of the time left (from a traffic service) sets the pace directly;
+     * the drive's own pace keeps adjusting it afterwards.
+     */
+    fun useTrafficEstimate(remainingS: Double, remainingM: Double) {
+        if (totalM <= 0 || remainingM <= 0) return
+        val routerS = route.durationS * remainingM / totalM
+        if (routerS > 0) pace = (remainingS / routerS).coerceIn(0.8, 4.0)
+    }
+
     /** For a route that is being replaced after a reroute: the new one starts on the road the car is on. */
     fun markJoined() { joined = true }
 

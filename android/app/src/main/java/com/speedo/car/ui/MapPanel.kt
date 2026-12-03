@@ -110,6 +110,7 @@ class MapHolder(context: Context) {
         m.setStyle(Style.Builder().fromUri(if (isNight) NIGHT_STYLE else DAY_STYLE)) { style ->
             style.addSource(GeoJsonSource(ROUTE_SOURCE))
             style.addSource(GeoJsonSource(TRACK_SOURCE))
+            addTraffic(style)
             style.addSource(GeoJsonSource(JOIN_SOURCE))
             style.addSource(GeoJsonSource(ALT_SOURCE))
             style.addLayer(
@@ -183,6 +184,29 @@ class MapHolder(context: Context) {
             drawLine(JOIN_SOURCE, null)
             map?.let { camera(it, zoom = null, tilt = 0.0, top = 0.0) }
         }
+    }
+
+    private var trafficKey = ""
+
+    /** TomTom traffic colours and incident icons, under Speedo's route, when a key is set. */
+    private fun addTraffic(style: Style) {
+        trafficKey = if (com.speedo.car.nav.Traffic.enabled && com.speedo.car.nav.Traffic.showOnMap) com.speedo.car.nav.Traffic.key else ""
+        if (trafficKey.isBlank()) return
+        runCatching {
+            style.addSource(org.maplibre.android.style.sources.RasterSource(TRAFFIC_FLOW, org.maplibre.android.style.sources.TileSet("2.2.0", com.speedo.car.nav.Traffic.flowTiles()), 256))
+            style.addSource(org.maplibre.android.style.sources.RasterSource(TRAFFIC_INCIDENTS, org.maplibre.android.style.sources.TileSet("2.2.0", com.speedo.car.nav.Traffic.incidentTiles()), 256))
+            style.addLayer(org.maplibre.android.style.layers.RasterLayer(TRAFFIC_FLOW, TRAFFIC_FLOW).withProperties(PropertyFactory.rasterOpacity(0.85f)))
+            style.addLayer(org.maplibre.android.style.layers.RasterLayer(TRAFFIC_INCIDENTS, TRAFFIC_INCIDENTS))
+        }.onFailure { Glance.log("Traffic layer failed: ${it.message}") }
+    }
+
+    /** Re-applies the style when the traffic key or switch changes. */
+    fun refreshTraffic() {
+        val want = if (com.speedo.car.nav.Traffic.enabled && com.speedo.car.nav.Traffic.showOnMap) com.speedo.car.nav.Traffic.key else ""
+        if (want == trafficKey) return
+        val n = night ?: return
+        night = !n
+        applyStyle(n)
     }
 
     private var alts: List<List<LatLon>>? = null
@@ -391,6 +415,8 @@ class MapHolder(context: Context) {
         private const val TRACK_LAYER = "speedo-track-line"
         private const val JOIN_SOURCE = "speedo-join"
         private const val ALT_SOURCE = "speedo-alts"
+        private const val TRAFFIC_FLOW = "speedo-traffic-flow"
+        private const val TRAFFIC_INCIDENTS = "speedo-traffic-incidents"
         private const val ALT_LAYER = "speedo-alts-line"
         private const val JOIN_LAYER = "speedo-join-line"
     }
@@ -439,6 +465,7 @@ fun MapPanel(
     LaunchedEffect(destination) { holder.showDestination(destination) }
     LaunchedEffect(route, guiding) { holder.showRoute(route, guiding) }
     LaunchedEffect(alternatives) { holder.showAlternatives(alternatives) }
+    LaunchedEffect(com.speedo.car.nav.Traffic.key, com.speedo.car.nav.Traffic.showOnMap) { holder.refreshTraffic() }
     LaunchedEffect(holder) {
         com.speedo.car.Glance.state.map { it.gps }.distinctUntilChanged().collect { fix -> fix?.let(holder::showFix) }
     }

@@ -151,12 +151,29 @@ class Navigator(private val context: Context) {
                     }
                     Glance.log("Route: ${"%.1f".format(r.route.distanceM / 1000)} km, ${(r.route.durationS / 60).toInt()} min")
                     if (!reroute && first != null) say("Starting route. ${first}.")
+                    lastTrafficCheck = 0L
                     guide(fix, Glance.state.value.nav ?: return@post)
                 }.onFailure { e ->
                     Glance.log("Routing failed: ${e.message}")
                     Glance.update { s -> s.copy(nav = s.nav?.copy(phase = if (reroute) NavPhase.GUIDING else NavPhase.FAILED, message = "No route: ${e.message ?: "check the internet"}")) }
                 }
             }
+        }
+    }
+
+    private var lastTrafficCheck = 0L
+
+    /** With a TomTom key, every 5 minutes: the time left with live traffic sets the arrival time. */
+    private fun checkTraffic(fix: GpsFix, nav: NavState, t: RouteTracker, remainingM: Double) {
+        if (!Traffic.enabled) return
+        val now = System.currentTimeMillis()
+        if (now - lastTrafficCheck < 300_000) return
+        lastTrafficCheck = now
+        val gen = generation
+        worker.execute {
+            val s = runCatching { Traffic.travelTimeS(LatLon(fix.lat, fix.lon), LatLon(nav.destination.lat, nav.destination.lon)) }
+                .onFailure { Glance.log("Traffic unavailable: ${it.message}") }.getOrNull() ?: return@execute
+            main.post { if (gen == generation && tracker === t) t.useTrafficEstimate(s, remainingM) }
         }
     }
 
@@ -172,6 +189,7 @@ class Navigator(private val context: Context) {
             return
         }
         Glance.update { s -> s.copy(nav = s.nav?.copy(progress = state, arrivalAtMillis = arrival)) }
+        checkTraffic(fix, nav, t, state.remainingM)
         if (state.offRoute) {
             Glance.log("Off route by ${state.offsetM.toInt()} m; rerouting")
             route(fix, nav.destination, reroute = true)

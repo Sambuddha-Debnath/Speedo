@@ -233,4 +233,5 @@ fun loadAllSetup(c: Context) {
     VoiceSetup.load(c)
     StartSetup.load(c)
     ObdSetup.load(c)
+    com.speedo.car.nav.Traffic.load(c)
 }
