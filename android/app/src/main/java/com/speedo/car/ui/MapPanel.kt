@@ -18,6 +18,8 @@ import com.speedo.car.Glance
 import com.speedo.car.SpeedoPermissions
 import com.speedo.core.Destination
 import com.speedo.core.LatLon
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
 import org.maplibre.android.camera.CameraPosition
@@ -216,12 +218,29 @@ class MapHolder(context: Context) {
         if (locationOn || !SpeedoPermissions.hasLocation(view.context)) return
         runCatching {
             val lc = m.locationComponent
-            lc.activateLocationComponent(LocationComponentActivationOptions.builder(view.context, style).build())
+            // The puck follows Speedo's own fixes (fused location, or the demo drive), not a second GPS listener.
+            lc.activateLocationComponent(LocationComponentActivationOptions.builder(view.context, style).useDefaultLocationEngine(false).build())
             lc.isLocationComponentEnabled = true
             lc.renderMode = RenderMode.GPS
             lc.cameraMode = if (destination == null && track == null) CameraMode.TRACKING else CameraMode.NONE
             locationOn = true
+            Glance.state.value.gps?.let(::showFix)
         }.onFailure { Glance.log("Map location failed: ${it.message}") }
+    }
+
+    /** Moves the location puck to Speedo's latest fix. */
+    fun showFix(fix: com.speedo.car.GpsFix) {
+        if (!locationOn) return
+        val l = android.location.Location("speedo").apply {
+            latitude = fix.lat
+            longitude = fix.lon
+            time = fix.timeMillis
+            fix.bearing?.let { bearing = it }
+            fix.speedKmh?.let { speed = it / 3.6f }
+            fix.accuracy?.let { accuracy = it }
+            fix.altitude?.let { altitude = it }
+        }
+        runCatching { map?.locationComponent?.forceLocationUpdate(l) }
     }
 
     private fun drawLine(sourceId: String, points: List<LatLon>?) {
@@ -305,4 +324,7 @@ fun MapPanel(
     LaunchedEffect(night) { holder.applyStyle(night) }
     LaunchedEffect(destination) { holder.showDestination(destination) }
     LaunchedEffect(route, guiding) { holder.showRoute(route, guiding) }
+    LaunchedEffect(holder) {
+        com.speedo.car.Glance.state.map { it.gps }.distinctUntilChanged().collect { fix -> fix?.let(holder::showFix) }
+    }
 }

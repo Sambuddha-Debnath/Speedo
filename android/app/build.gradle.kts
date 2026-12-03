@@ -80,4 +80,6 @@ dependencies {
     // Map: MapLibre (BSD-2) with OpenFreeMap vector tiles (no key).
     implementation("org.maplibre.gl:android-sdk:11.8.0")
     implementation("com.google.zxing:core:3.5.3")
+    // Location: Google's fused provider (same engine as Google Maps), with an Android fallback.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
 }

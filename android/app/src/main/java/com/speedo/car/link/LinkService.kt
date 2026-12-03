@@ -19,6 +19,7 @@ import com.speedo.car.Glance
 import com.speedo.car.MainActivity
 import com.speedo.car.Prefs
 import com.speedo.car.R
+import com.speedo.car.SpeedoPermissions
 import com.speedo.car.Wake
 import com.speedo.car.dest.DestinationServer
 import com.speedo.car.vehicle.PhoneVehicleSource
@@ -57,6 +58,7 @@ class LinkService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_REFRESH) {
             Glance.log("Restarting links")
+            goForeground()
             link?.restart()
             vehicle?.stop()
             vehicle?.start()
@@ -101,9 +103,16 @@ class LinkService : Service() {
             .setContentIntent(open)
             .setOngoing(true)
             .build()
-        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        // With the location type, Android keeps GPS flowing while another app is on top or the screen is off.
+        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+        val location = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && SpeedoPermissions.hasLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, device or location)
+            } catch (e: Exception) {
+                if (location == 0) throw e
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, device)
+            }
         } catch (e: Exception) {
             Glance.log("Couldn't run in the foreground yet (${e.javaClass.simpleName}); grant permissions and restart the link")
         }

@@ -20,6 +20,14 @@ import com.speedo.car.SpeedoPermissions
 import com.speedo.core.GpsSample
 import com.speedo.core.GpsVehicleEstimator
 import com.speedo.core.TiltReference
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
+import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlin.math.abs
 
 /** Car data from the phone itself: GPS speed, acceleration, cornering, grade, trip and tilt. */
@@ -36,6 +44,10 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
     private var lastTiltPublish = 0L
     private var lastSave = 0L
     private var started = false
+    private var fused: FusedLocationProviderClient? = null
+    private var usingManager = false
+    private var gotFix = false
+    private val handler = android.os.Handler(Looper.getMainLooper())
 
     init {
         val ref = prefs.getString("ref", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.toDoubleArray()
@@ -53,11 +65,10 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
     override fun start() {
         if (started) return
         if (!SpeedoPermissions.hasLocation(context)) {
+            // The link service restarts this source once the permission is granted.
             Glance.log("Location permission missing: no GPS speed yet")
         } else {
-            runCatching {
-                locations?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
-            }.onFailure { Glance.log("GPS unavailable: ${it.message}") }
+            startLocation()
         }
         sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let {
             sensors.registerListener(sensorListener, it, SensorManager.SENSOR_DELAY_UI)
@@ -65,8 +76,68 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
         started = true
     }
 
+    /**
+     * Google's fused location (the same engine Google Maps uses: GPS plus Wi-Fi, cell towers and
+     * motion sensors) when Play services is there; else Android's own GPS and network providers.
+     */
+    private fun startLocation() {
+        gotFix = false
+        val play = runCatching {
+            GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+        }.getOrDefault(false)
+        if (play) {
+            runCatching {
+                val client = LocationServices.getFusedLocationProviderClient(context)
+                val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L)
+                    .setMinUpdateIntervalMillis(500L)
+                    .setWaitForAccurateLocation(false)
+                    .build()
+                client.requestLocationUpdates(request, fusedCallback, Looper.getMainLooper())
+                fused = client
+                Glance.log("Location: Google fused location (GPS, Wi-Fi, cell)")
+            }.onFailure { Glance.log("Fused location failed (${it.message}); using the GPS chip directly") }
+        }
+        if (fused == null) {
+            usingManager = true
+            for (p in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+                runCatching {
+                    if (locations?.isProviderEnabled(p) == true) locations.requestLocationUpdates(p, 1_000L, 0f, listener, Looper.getMainLooper())
+                }.onFailure { Glance.log("$p location unavailable: ${it.message}") }
+            }
+            Glance.log("Location: Android GPS and network providers")
+        }
+        if (locations != null && !androidx.core.location.LocationManagerCompat.isLocationEnabled(locations)) Glance.log("Location is off in the phone's quick settings: turn it on for speed and the map")
+        handler.postDelayed(noFixCheck, 30_000L)
+    }
+
+    private val noFixCheck = Runnable {
+        if (!gotFix && started) Glance.log("No location fix after 30 s. Check Location is on, and that the phone can see the sky.")
+    }
+
+    private val fusedCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            if (Demo.active) return
+            result.lastLocation?.let(::onLocation)
+        }
+    }
+
+    /** Network fixes only fill in while the GPS has nothing fresher, so speed comes from the GPS chip. */
+    private fun onLocation(l: Location) {
+        val last = lastFix
+        if (usingManager && l.provider == LocationManager.NETWORK_PROVIDER && last != null &&
+            last.provider == LocationManager.GPS_PROVIDER && l.time - last.time < 10_000L
+        ) return
+        if (last != null && l.time <= last.time) return
+        gotFix = true
+        onFix(l)
+    }
+
     override fun stop() {
         if (!started) return
+        handler.removeCallbacks(noFixCheck)
+        runCatching { fused?.removeLocationUpdates(fusedCallback) }
+        fused = null
+        usingManager = false
         runCatching { locations?.removeUpdates(listener) }
         sensors?.unregisterListener(sensorListener)
         saveTilt()
@@ -86,7 +157,7 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
     private val listener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
             if (Demo.active) return // the demo drive owns the position
-            onFix(location)
+            onLocation(location)
         }
         override fun onProviderEnabled(provider: String) {}
         override fun onProviderDisabled(provider: String) {
