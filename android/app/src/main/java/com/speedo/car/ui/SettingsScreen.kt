@@ -50,6 +50,7 @@ import com.speedo.car.Health
 import com.speedo.car.Launcher
 import com.speedo.car.LinkPhase
 import com.speedo.car.Prefs
+import com.speedo.car.SelfTest
 import com.speedo.car.trips.TripSetup
 import com.speedo.core.Destination
 import java.util.Locale
@@ -478,11 +479,75 @@ private fun ColumnScope.ObdSection(state: GlanceState) {
 private fun ColumnScope.AboutSection(state: GlanceState, onRequestPermissions: () -> Unit) {
     val c = LocalContext.current
     Header("Speedo Car ${BuildConfig.VERSION_NAME}", "Your own car screen, fed by your iPhone", null)
+    SelfTestPanel()
     SetRow("Permissions", "Bluetooth, location and notifications") { ActionChip("Grant", onRequestPermissions) }
     SetRow("Phone temperature", "Now ${state.batteryTempC?.let { "%.0f °C".format(it) } ?: "–"}. Speedo dims the screen above ${HOT_C.toInt()} °C.") {}
     SetRow("Diagnostics report", "Share the link log and settings when something misbehaves") { ActionChip("Share") { Diagnostics.share(c) } }
     SetRow("App info", null) { ActionChip("Open") { Launcher.openAppSettings(c) } }
     Text(NOTICES, color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+}
+
+/** Settings → About → Self-test: the current step's prompt on top, then every step with its result. */
+@Composable
+private fun ColumnScope.SelfTestPanel() {
+    val c = LocalContext.current
+    val running = SelfTest.running
+    val done = SelfTest.finishedAt
+    SetRow(
+        "Self-test",
+        when {
+            running -> "Running… you can switch to the iPhone and come back"
+            done != null -> "${SelfTest.count(SelfTest.Status.PASS)} passed · ${SelfTest.count(SelfTest.Status.FAIL)} failed · ${SelfTest.count(SelfTest.Status.WARN)} warnings ($done)"
+            else -> "Checks GPS, maps, sounds and the iPhone link, step by step. About 5 minutes."
+        },
+    ) {
+        if (done != null && !running) ActionChip("Share results") { SelfTest.share(c) }
+        ActionChip(if (running) "Stop" else if (done != null) "Run again" else "Run") {
+            if (running) SelfTest.stop() else SelfTest.start(c)
+        }
+    }
+    val current = SelfTest.steps.firstOrNull { it.status == SelfTest.Status.RUNNING && it.prompt != null }
+    if (running && current != null) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.panel2).border(1.dp, Palette.accent, RoundedCornerShape(14.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(current.title.uppercase(), color = Palette.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text(current.prompt ?: "", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            if (current.detail.isNotBlank()) Text(current.detail, color = Palette.muted, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (current.question) {
+                    ActionChip("Yes") { SelfTest.answer(true) }
+                    ActionChip("No") { SelfTest.answer(false) }
+                }
+                ActionChip("Skip") { SelfTest.answer(null) }
+            }
+        }
+    }
+    if (SelfTest.steps.isNotEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SelfTest.steps.forEach { s ->
+                val (mark, color) = when (s.status) {
+                    SelfTest.Status.PASS -> "✓" to Palette.good
+                    SelfTest.Status.FAIL -> "✕" to Palette.bad
+                    SelfTest.Status.WARN -> "!" to Palette.warn
+                    SelfTest.Status.SKIPPED -> "–" to Palette.muted
+                    SelfTest.Status.RUNNING -> "…" to Palette.accent
+                    SelfTest.Status.WAITING -> "·" to Palette.muted
+                }
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(mark, color = color, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(s.title, color = if (s.status == SelfTest.Status.WAITING) Palette.muted else Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        if (s.detail.isNotBlank()) Text(s.detail, color = Palette.muted, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
 }
 
 const val NOTICES = """Speedo Car is free software: GPL-3.0-or-later.

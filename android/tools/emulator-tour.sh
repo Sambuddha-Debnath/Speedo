@@ -141,6 +141,15 @@ open --es night night --es screen home
 open --es show hot --es screen location
 shot 21-heat-warning 4
 
+log "Self-test (Settings → About)"
+open --es selftest run
+shot 23-self-test-prompt 35
+open --es selftest auto
+shot 23b-self-test-done 50
+open --es screen settings --es settings about
+shot 23c-self-test-done-scrolled 2
+adb logcat -d -s Speedo | grep -E "Self-test" | tee -a "$REPORT"
+
 log "Crash check"
 if adb logcat -d -b crash | grep -q "$PKG"; then log "FAIL no crashes"; adb logcat -d -b crash >> "$REPORT"; else log "PASS no crashes"; fi
 adb logcat -d -s Speedo > "$OUT/speedo-log.txt"

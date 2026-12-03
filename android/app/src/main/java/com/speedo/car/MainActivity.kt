@@ -119,6 +119,15 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra("route")) {
             "end" -> Controls.navigator.stop()
         }
+        when (intent.getStringExtra("selftest")) {
+            "run", "auto" -> {
+                Ui.screen = Screen.SETTINGS
+                com.speedo.car.ui.SettingsUi.section = com.speedo.car.ui.SettingsSection.ABOUT
+                SelfTest.start(this, automatic = intent.getStringExtra("selftest") == "auto")
+            }
+            "yes" -> SelfTest.answer(true)
+            "skip" -> SelfTest.answer(null)
+        }
         when (intent.getStringExtra("sound")) {
             "chime" -> com.speedo.car.ui.AlertSetup.chime()
             "voice" -> Controls.navigator.readAloud("In 200 metres, turn left. Speed camera ahead.")
