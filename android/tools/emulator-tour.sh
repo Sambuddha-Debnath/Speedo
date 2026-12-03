@@ -82,6 +82,11 @@ open --es screen obd
 shot 10-drive-obd 6
 open --es screen location
 shot 11-drive-location 6
+open --es loc map --es screen location
+shot 11b-drive-location-map-scene 6
+open --es loc plain --es night day
+shot 11c-drive-location-plain-day 6
+open --es loc terrain --es night night
 open --es home full --es screen home
 shot 09b-drive-full-map 4
 open --es home dash

@@ -196,14 +196,13 @@ fun CallCard(call: IncomingCall, modifier: Modifier = Modifier) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(call.caller, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("iPhone call · ringing", color = Color(0xFFB8C0C6), fontSize = 13.sp)
+                Text("iPhone call · audio on iPhone", color = Color(0xFFB8C0C6), fontSize = 13.sp)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (call.canDecline) CallAction("Decline", Icon.HANGUP_FILL, Color(0xFFE53935)) { Controls.declineCall(call.uid) }
             if (call.canAnswer) CallAction("Answer", Icon.PHONE_FILL, Color(0xFF1B873F)) { Controls.answerCall(call.uid) }
         }
-        Text("Audio plays on your iPhone.", color = Color(0xFF8B949C), fontSize = 12.sp)
     }
 }
 

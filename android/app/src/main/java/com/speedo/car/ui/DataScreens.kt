@@ -52,60 +52,6 @@ private fun compass(deg: Double?): String {
 }
 
 /**
- * Location tab: everything Speedo's dashboard shows from GPS. Dial with the speed limit and
- * cameras, altitude with the elevation profile and grade, heading and the trip.
- */
-@Composable
-fun LocationScreen(state: GlanceState) {
-    val v = state.vehicle
-    val elevation by Trips.elevation.collectAsState()
-    val peaks by Trips.peaks.collectAsState()
-    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 14.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Speed")
-                Spacer(Modifier.weight(1f))
-                state.speedLimitKmh?.let { LimitSign(it, 52.dp) }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                SpeedDial(v.speedKmh, state.speedLimitKmh, Modifier.fillMaxHeight().aspectRatio(1f))
-            }
-            CameraAlert(state)
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Stat("Top", "${f(v.trip.maxSpeedKmh)} km/h", Modifier.weight(1f))
-                Stat("Average", "${f(v.trip.averageKmh)} km/h", Modifier.weight(1f))
-            }
-        }
-        Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel(Modifier.weight(1.3f).fillMaxWidth(), padding = 14.dp) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Column {
-                        Label("Altitude")
-                        Text("${f(v.altitudeM)} m", color = Palette.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Label("Grade")
-                        val g = v.gradePct
-                        Text(
-                            g?.let { (if (it >= 0.5) "▲ " else if (it <= -0.5) "▼ " else "") + f(abs(it), 1) + " %" } ?: "– %",
-                            color = if ((g?.let(::abs) ?: 0.0) >= 6) Palette.warn else Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
-                        )
-                    }
-                }
-                ElevationProfile(elevation, Modifier.weight(1f).fillMaxWidth().padding(top = 6.dp))
-                Text("Low ${f(peaks.altMin)} m · High ${f(peaks.altMax)} m", color = Palette.muted, fontSize = 13.sp)
-            }
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                BigTile("Heading", compass(v.headingDeg), "${f(v.headingDeg)}°", Modifier.weight(1f))
-                BigTile("Trip", f(v.trip.distanceKm, 1), "km · ${(v.trip.movingSeconds / 60).roundToInt()} min moving", Modifier.weight(1.3f))
-                BigTile("GPS", state.gps?.accuracy?.let { "±${it.roundToInt()}" } ?: "–", "metres", Modifier.weight(0.9f))
-            }
-        }
-    }
-}
-
-/**
  * OBD tab: the car's own data. Until the ELM327 adapter is set up it uses the phone's sensors:
  * acceleration, braking and cornering forces, pitch and roll, and harsh-driving counts.
  */

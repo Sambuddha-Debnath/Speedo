@@ -100,6 +100,9 @@ class MainActivity : ComponentActivity() {
                 "nomenu" -> Ui.menuOpen = false
             }
         }
+        intent.getStringExtra("loc")?.let { scene ->
+            com.speedo.car.ui.LocationSetup.scene = scene.replaceFirstChar { it.uppercaseChar() }
+        }
         when (intent.getStringExtra("show")) {
             "message" -> Demo.message()
             "call" -> Demo.call(true)

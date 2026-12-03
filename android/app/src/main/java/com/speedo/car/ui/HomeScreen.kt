@@ -120,8 +120,10 @@ private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> 
                 call != null -> CallCard(call, Modifier.fillMaxSize())
                 banner != null -> NoticeCard(banner, moving, Modifier.fillMaxSize()) { Glance.clearBanner(banner.uid) }
                 else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (HomeSetup.cameraBanner) CameraAlert(state, Modifier.fillMaxWidth())
-                    TileGrid(state, if (nav != null) 2 else if (HomeSetup.fourTiles) 4 else 2)
+                    val camera = HomeSetup.cameraBanner && state.cameraAheadM != null
+                    if (camera) CameraAlert(state, Modifier.fillMaxWidth())
+                    // While navigating there is room for the camera alert or the tiles, not both.
+                    if (nav == null || !camera) TileGrid(state, if (nav != null) 2 else if (HomeSetup.fourTiles) 4 else 2)
                 }
             }
         }
@@ -215,14 +217,14 @@ private fun ColumnScope.TileGrid(state: GlanceState, count: Int) {
     val rows = if (count == 4) listOf(0 to 1, 2 to 3) else listOf(0 to 1)
     for ((a, b) in rows) {
         Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TileBox(tiles[a], state, a, Modifier.weight(1f).fillMaxHeight())
-            TileBox(tiles[b], state, b, Modifier.weight(1f).fillMaxHeight())
+            TileBox(tiles[a], state, a, Modifier.weight(1f).fillMaxHeight(), big = rows.size == 1)
+            TileBox(tiles[b], state, b, Modifier.weight(1f).fillMaxHeight(), big = rows.size == 1)
         }
     }
 }
 
 @Composable
-private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifier) {
+private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifier, big: Boolean = false) {
     val editing = HomeSetup.editing
     val picked = editing && HomeSetup.editSlot == slot
     val (value, unit) = tile.value(state)
@@ -237,7 +239,7 @@ private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifie
     ) {
         Text(tile.label, color = if (picked) Palette.accent else Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, color = Palette.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(value, color = Palette.text, fontSize = if (big) 36.sp else 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             if (unit.isNotEmpty()) Text(" $unit", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp), maxLines = 1)
         }
     }

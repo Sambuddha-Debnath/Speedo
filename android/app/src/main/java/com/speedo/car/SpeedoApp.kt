@@ -22,6 +22,7 @@ class SpeedoApp : Application() {
             OfflineManager.getInstance(this).setMaximumAmbientCacheSize(200L * 1024 * 1024, null)
         }.onFailure { Glance.log("Map cache size not set: ${it.message}") }
         com.speedo.car.ui.HomeSetup.load(this)
+        com.speedo.car.ui.LocationSetup.load(this)
         Health.applyLook(this)
         Health.start(this)
         Trips.init(this)
