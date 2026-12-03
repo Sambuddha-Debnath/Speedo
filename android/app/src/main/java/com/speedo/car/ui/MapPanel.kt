@@ -178,6 +178,7 @@ class MapHolder(context: Context) {
     fun showRoute(points: List<LatLon>?, guiding: Boolean) {
         if (points !== route) {
             route = points
+            lastRemainingDraw = System.currentTimeMillis()
             drawLine(ROUTE_SOURCE, points)
         }
         if (guiding && !navigating) {
@@ -187,6 +188,7 @@ class MapHolder(context: Context) {
             navigating = false
             overview = false
             drawLine(JOIN_SOURCE, null)
+            joinShown = false
             map?.let {
                 camera(it, zoom = null, tilt = 0.0, top = 0.0)
                 if (locationOn) runCatching { it.locationComponent.cameraMode = CameraMode.TRACKING }
@@ -310,6 +312,7 @@ class MapHolder(context: Context) {
 
     private var lastZoom = 0.0
     private var lastRemainingDraw = 0L
+    private var joinShown = false
     private var overview = false
 
     /**
@@ -339,10 +342,16 @@ class MapHolder(context: Context) {
     private fun guideCamera(fix: com.speedo.car.GpsFix, p: com.speedo.core.RouteState) {
         val m = map ?: return
         val now = System.currentTimeMillis()
-        if (now - lastRemainingDraw > 2_000) {
+        // Map sources change rarely: frequent GeoJSON updates crashed the emulator's map renderer.
+        // The route line is trimmed to what's ahead every 30 s; the line to the route is drawn once and cleared on joining.
+        if (now - lastRemainingDraw > 30_000) {
             lastRemainingDraw = now
             drawLine(ROUTE_SOURCE, remainingRoute(p))
-            drawLine(JOIN_SOURCE, if (!p.joined) route?.firstOrNull()?.let { listOf(LatLon(fix.lat, fix.lon), it) } else null)
+        }
+        val wantJoin = !p.joined
+        if (wantJoin != joinShown) {
+            joinShown = wantJoin
+            drawLine(JOIN_SOURCE, if (wantJoin) route?.firstOrNull()?.let { listOf(LatLon(fix.lat, fix.lon), it) } else null)
         }
         if (overview || userPanned) return
         val speed = fix.speedKmh ?: 0f
