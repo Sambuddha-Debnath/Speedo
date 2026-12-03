@@ -8,6 +8,8 @@ import com.speedo.car.GpsFix
 import com.speedo.core.DriverScore
 import com.speedo.core.LatLon
 import com.speedo.core.TripExport
+import com.speedo.core.TripInsight
+import com.speedo.core.TripInsights
 import com.speedo.core.TripSample
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -66,10 +68,30 @@ object Trips {
     private val _peaks = MutableStateFlow(Peaks())
     val peaks: StateFlow<Peaks> = _peaks.asStateFlow()
 
+    /** What happened in each saved drive (traffic, hard brakes, places), by trip id. */
+    private val _insights = MutableStateFlow<Map<Long, TripInsight>>(emptyMap())
+    val insights: StateFlow<Map<Long, TripInsight>> = _insights.asStateFlow()
+
     fun init(context: Context) {
         dir = File(context.filesDir, "trips").apply { mkdirs() }
-        io.execute { _list.value = loadAll() }
+        io.execute {
+            _list.value = loadAll()
+            computeInsights()
+        }
     }
+
+    /** Recomputes insights, e.g. after the hard-brake or traffic setting changed. */
+    fun refreshInsights() = io.execute { computeInsights() }
+
+    private fun computeInsights() {
+        _insights.value = _list.value.associate { it.id to insightFor(track(it.id)) }
+    }
+
+    private fun insightFor(s: List<TripSample>) =
+        TripInsights.insight(s, TripSetup.trafficKmh.toDouble(), TripSetup.hardBrakeKmhPerS.toDouble())
+
+    /** The track as stored, cleaned of GPS jumps when that setting is on. */
+    fun cleanTrack(id: Long): List<TripSample> = track(id).let { if (TripSetup.ignoreJumps) TripInsights.clean(it) else it }
 
     fun onFix(fix: GpsFix, limitKmh: Int?) {
         val speed = fix.speedKmh?.toDouble() ?: 0.0
@@ -91,7 +113,7 @@ object Trips {
             altMin = fix.altitude?.let { alt -> p.altMin?.let { minOf(it, alt) } ?: alt } ?: p.altMin,
             altMax = fix.altitude?.let { alt -> p.altMax?.let { maxOf(it, alt) } ?: alt } ?: p.altMax,
         )
-        samples += TripSample(now, fix.lat, fix.lon, fix.speedKmh?.toDouble(), fix.bearing?.toDouble(), fix.accuracy?.toDouble(), fix.altitude, limitKmh?.toDouble())
+        if (TripSetup.autoRecord) samples += TripSample(now, fix.lat, fix.lon, fix.speedKmh?.toDouble(), fix.bearing?.toDouble(), fix.accuracy?.toDouble(), fix.altitude, limitKmh?.toDouble())
         fix.altitude?.let { alt ->
             val km = Glance.state.value.vehicle.trip.distanceKm
             val e = _elevation.value
@@ -110,7 +132,8 @@ object Trips {
         io.execute { save(copy, to) }
     }
 
-    private fun save(s: List<TripSample>, to: String?) {
+    private fun save(raw: List<TripSample>, to: String?) {
+        val s = if (TripSetup.ignoreJumps) TripInsights.clean(raw) else raw
         if (s.size < 30) return
         val km = DriverScore.distanceM(s) / 1000
         if (km < 0.3) return
@@ -131,6 +154,7 @@ object Trips {
             listOf(t.timeMillis, t.lat, t.lon, t.speedKmh ?: "", t.headingDeg ?: "", t.accuracyM ?: "", t.altitudeM ?: "", t.speedLimitKmh ?: "").joinToString(",")
         })
         _list.value = (listOf(summary) + _list.value).sortedByDescending { it.startMillis }
+        _insights.value = _insights.value + (id to insightFor(s))
         Glance.log("Trip saved: ${"%.1f".format(km)} km, ${"%.1f".format(moving / 60)} min moving, ${s.size} fixes, score ${safety.score ?: "–"}")
     }
 
@@ -153,6 +177,7 @@ object Trips {
         File(dir, "$id.json").delete()
         File(dir, "$id.track").delete()
         _list.value = _list.value.filterNot { it.id == id }
+        _insights.value = _insights.value - id
     }
 
     /** Shares the trip as GPX or CSV (blurred CSV hides exact places). */

@@ -56,6 +56,7 @@ object Icon {
     const val NOTE = "M9 18V5l11-2v13 M9 18a3 3 0 1 1-6 0a3 3 0 1 1 6 0 M20 16a3 3 0 1 1-6 0a3 3 0 1 1 6 0"
     const val LOCATE = "M12 2v3 M12 19v3 M2 12h3 M19 12h3 M18 12a6 6 0 1 1-12 0a6 6 0 1 1 12 0"
     const val PIN = "M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z M14.5 9.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"
+    const val SHARE = "M12 3v12 M7 8l5-5 5 5 M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"
     const val CHECK = "M5 12l5 5 9-10"
     const val LOCK = "M5 11h14v10H5z M8 11V8a4 4 0 0 1 8 0v3"
     const val PLUS = "M12 5v14 M5 12h14"

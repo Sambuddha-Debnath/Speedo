@@ -37,6 +37,38 @@ object Demo {
 
     val active: Boolean get() = running
 
+    /**
+     * Saves a few sample commutes (this week, Home ↔ Office) so the Trips screen can be checked
+     * with more than one drive: traffic stretches, one hard brake and one short hop.
+     */
+    fun seedTrips() {
+        val home = LatLon(13.0900, 77.6010)
+        val work = LatLon(12.9840, 77.7380)
+        Controls.setHome(Destination(home.lat, home.lon, "Home"))
+        Controls.setWork(Destination(work.lat, work.lon, "Work"))
+        val day = 86_400_000L
+        val now = System.currentTimeMillis()
+        fun commute(start: Long, from: LatLon, to: LatLon, brakeAt: Int?, slow: Double): List<com.speedo.core.TripSample> {
+            val n = 4200
+            val out = ArrayList<com.speedo.core.TripSample>(n)
+            var v = 0.0
+            for (i in 0 until n) {
+                val f = i.toDouble() / (n - 1)
+                val wobble = sin(f * 9 * PI) * 0.004
+                val target = if (sin(i / 300.0) < slow) 8.0 else 55.0 + 20 * sin(i / 90.0)
+                v += (target - v) * 0.05
+                if (brakeAt != null && i in brakeAt until brakeAt + 4) v = 64.0 - (i - brakeAt) * 12.5
+                out += com.speedo.core.TripSample(start + i * 1000L, from.lat + (to.lat - from.lat) * f + wobble, from.lon + (to.lon - from.lon) * f, v.coerceAtLeast(0.0), null, 6.0, 900.0 + 40 * sin(f * PI))
+            }
+            return out
+        }
+        Trips.saveNow(commute(now - 3 * day, home, work, null, 0.2), "Work")
+        Trips.saveNow(commute(now - 2 * day, work, home, 2000, 0.0), "Home")
+        Trips.saveNow(commute(now - day, home, work, null, -0.2), "Work")
+        Trips.saveNow((0 until 60).map { i -> com.speedo.core.TripSample(now - day / 2 + i * 1000L, home.lat + i * 0.00003, home.lon, 12.0, null, 6.0, 900.0) }, null)
+        Glance.log("Demo: sample trips saved")
+    }
+
     fun start(fastFactor: Int = 4) {
         if (running) return
         running = true

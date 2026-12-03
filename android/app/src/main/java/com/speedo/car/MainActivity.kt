@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra("demo")) {
             "drive" -> Demo.start(intent.getIntExtra("fast", 4))
             "stop" -> Demo.stop()
+            "trips" -> Demo.seedTrips()
         }
         intent.getStringExtra("home")?.split(',')?.forEach { opt ->
             when (opt.trim()) {
@@ -102,6 +103,11 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra("loc")?.let { scene ->
             com.speedo.car.ui.LocationSetup.scene = scene.replaceFirstChar { it.uppercaseChar() }
+        }
+        when (intent.getStringExtra("trips")) {
+            "open" -> com.speedo.car.trips.Trips.list.value.firstOrNull()?.let { com.speedo.car.ui.TripsUi.openId = it.id }
+            "list" -> com.speedo.car.ui.TripsUi.openId = null
+            "week", "month", "all" -> com.speedo.car.ui.TripsUi.range = intent.getStringExtra("trips")!!.replaceFirstChar { it.uppercaseChar() }
         }
         when (intent.getStringExtra("show")) {
             "message" -> Demo.message()

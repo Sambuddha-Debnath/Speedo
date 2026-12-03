@@ -23,6 +23,7 @@ class SpeedoApp : Application() {
         }.onFailure { Glance.log("Map cache size not set: ${it.message}") }
         com.speedo.car.ui.HomeSetup.load(this)
         com.speedo.car.ui.LocationSetup.load(this)
+        com.speedo.car.trips.TripSetup.load(this)
         Health.applyLook(this)
         Health.start(this)
         Trips.init(this)

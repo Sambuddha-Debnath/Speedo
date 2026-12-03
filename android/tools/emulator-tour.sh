@@ -115,8 +115,17 @@ for i in $(seq 1 40); do
   sleep 5
 done
 adb logcat -d -s Speedo | grep -E "Trip saved|Route:|arrived|Speed camera|Rerouting" | tee -a "$REPORT"
-open --es screen trips
-shot 19-trips-replay-score 10
+open --es demo trips
+sleep 6
+open --es screen trips --es trips list
+shot 19-trips-week 10
+open --es trips all
+shot 19b-trips-all 4
+open --es trips open
+shot 19c-trip-detail 6
+open --es trips list --es night day
+shot 19d-trips-day 6
+open --es night night
 open --es screen places
 shot 20-places 4
 open --es show hot --es screen location
