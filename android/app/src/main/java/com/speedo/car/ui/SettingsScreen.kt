@@ -1,16 +1,30 @@
 package com.speedo.car.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,96 +33,458 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.speedo.car.BuildConfig
+import com.speedo.car.Controls
 import com.speedo.car.Diagnostics
 import com.speedo.car.GlanceState
 import com.speedo.car.Health
 import com.speedo.car.Launcher
+import com.speedo.car.LinkPhase
 import com.speedo.car.Prefs
+import com.speedo.car.trips.TripSetup
+import com.speedo.core.Destination
+import java.util.Locale
 
+/** The Settings sections, grouped as on the design: everything, then each screen. */
+enum class SettingsSection(val title: String, val group: String, val keywords: String) {
+    DISPLAY("Display and units", "EVERYWHERE", "day night brightness units km mph clock accent colour text size"),
+    ALERTS("Speed alerts", "EVERYWHERE", "limit warn chime voice camera top speed"),
+    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache"),
+    STARTUP("Start-up", "EVERYWHERE", "power ignition open screen on connect menu home screen"),
+    HOME("Home", "SCREENS", "tiles dash speed shape music bar save pin double tap camera"),
+    LOCATION("Location", "SCREENS", "scene terrain compass coordinates climbing"),
+    TRIPS("Trips", "SCREENS", "record hide short gps jumps hard brake traffic colour"),
+    PLACES("Places", "SCREENS", "home work favourites suggest found sort iphone"),
+    IPHONE("iPhone", "SCREENS", "calls messages notifications apps quiet battery pair"),
+    OBD("OBD", "SCREENS", "adapter pages redline shift coolant battery"),
+    ABOUT("About and help", "SPEEDO", "version diagnostics permissions licences"),
+}
+
+object SettingsUi {
+    var section by mutableStateOf(SettingsSection.DISPLAY)
+    var query by mutableStateOf("")
+}
+
+/** One flat list of sections on the left (each with its current value), the chosen one on the right. */
 @Composable
 fun SettingsScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
-    val context = LocalContext.current
-    var home by remember { mutableStateOf(Launcher.isHomeEnabled(context)) }
-    var autostart by remember { mutableStateOf(Prefs.autostart(context)) }
-    var openOnPower by remember { mutableStateOf(Prefs.openOnPower(context)) }
-    var voice by remember { mutableStateOf(Prefs.voice(context)) }
-    var dayNight by remember { mutableStateOf(Prefs.dayNight(context)) }
-    Row(Modifier.fillMaxSize().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Panel(Modifier.fillMaxWidth()) {
-                Label("Look")
-                Text("Accent colour", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    for ((key, name) in Styles.names) {
-                        val on = state.style == key
-                        BigButton(name, if (on) Palette.accent else Palette.panel2, if (on) Palette.onAccent else Palette.text, Modifier.weight(1f)) {
-                            Prefs.setStyle(context, key)
-                            Health.applyLook(context)
+    Row(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+            SearchBox()
+            val q = SettingsUi.query.trim().lowercase()
+            val shown = SettingsSection.entries.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((group, items) in shown.groupBy { it.group }) {
+                    Text(group, color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, top = 2.dp))
+                    for (pair in items.chunked(2)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { s -> SectionTile(s, summary(s, state), Modifier.weight(1f)) }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-                Text("Day and night (Auto follows sunset and sunrise)", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    for ((key, name) in listOf("auto" to "Auto", "day" to "Day", "night" to "Night")) {
-                        val on = dayNight == key
-                        BigButton(name, if (on) Palette.accent else Palette.panel2, if (on) Palette.onAccent else Palette.text, Modifier.weight(1f)) {
-                            dayNight = key
-                            Prefs.setDayNight(context, key)
-                            Health.applyLook(context)
-                        }
-                    }
-                }
-                Toggle("Use Speedo as the home screen", "The Home button then returns to Speedo. Pick Speedo in the list that opens.", home) {
-                    home = it
-                    Launcher.setHomeEnabled(context, it)
-                }
+                if (shown.isEmpty()) Text("Nothing matches “${SettingsUi.query}”.", color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(6.dp))
             }
-            Panel(Modifier.fillMaxWidth()) {
-                Label("Driving")
-                Toggle("Voice guidance", "Spoken turn instructions through the car speakers.", voice) {
-                    voice = it
-                    Prefs.setVoice(context, it)
-                }
-            }
+            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         }
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Panel(Modifier.fillMaxWidth()) {
-                Label("Zero-touch start")
-                Toggle("Open when the car powers the phone", "Speedo comes to the front when charging starts.", openOnPower) {
-                    openOnPower = it
-                    Prefs.setOpenOnPower(context, it)
-                }
-                Toggle("Start with the phone", "Starts the iPhone link when the phone boots.", autostart) {
-                    autostart = it
-                    Prefs.setAutostart(context, it)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    BigButton(if (Launcher.canDrawOverlays(context)) "Can open itself ✓" else "Allow opening itself") { Launcher.askDrawOverlays(context) }
-                    BigButton(if (Launcher.ignoringBatteryOptimisation(context)) "Background ✓" else "Allow background") { Launcher.askBatteryExemption(context) }
-                }
-                BigButton("Grant permissions", modifier = Modifier.padding(top = 6.dp), onClick = onRequestPermissions)
+        Column(
+            Modifier.weight(1f).fillMaxHeight().padding(8.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            when (SettingsUi.section) {
+                SettingsSection.DISPLAY -> DisplaySection(state)
+                SettingsSection.ALERTS -> AlertsSection(state)
+                SettingsSection.VOICE -> VoiceSection()
+                SettingsSection.STARTUP -> StartupSection()
+                SettingsSection.HOME -> HomeSection()
+                SettingsSection.LOCATION -> LocationSection()
+                SettingsSection.TRIPS -> TripsSection(state)
+                SettingsSection.PLACES -> PlacesSection(state)
+                SettingsSection.IPHONE -> IphoneSection(state)
+                SettingsSection.OBD -> ObdSection(state)
+                SettingsSection.ABOUT -> AboutSection(state, onRequestPermissions)
             }
-            Panel(Modifier.fillMaxWidth()) {
-                Label("Diagnostics")
-                Text("Battery ${state.batteryTempC?.let { "%.0f °C".format(it) } ?: "–"} · Speedo dims the screen above ${HOT_C.toInt()} °C.", color = Palette.muted, fontSize = 14.sp)
-                BigButton("Share diagnostics report", modifier = Modifier.padding(top = 6.dp)) { Diagnostics.share(context) }
-            }
-            Panel(Modifier.fillMaxWidth()) {
-                Label("About")
-                Text("Speedo Car ${BuildConfig.VERSION_NAME}", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text(NOTICES, color = Palette.muted, fontSize = 12.sp)
-                BigButton("App info", modifier = Modifier.padding(top = 6.dp)) { Launcher.openAppSettings(context) }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) {
+                SvgIcon(Icon.CHECK, Palette.good, 14.dp, strokeWidth = 2.6f)
+                Spacer(Modifier.width(6.dp))
+                Text("Saved. Stays this way every drive until you change it.", color = Palette.muted, fontSize = 12.sp)
             }
         }
     }
 }
 
-/** Licence notices for everything Speedo builds on. */
+private fun summary(s: SettingsSection, state: GlanceState): String = when (s) {
+    SettingsSection.DISPLAY -> Prefs.dayNight(Controls.app).replaceFirstChar { it.uppercase() } + " · " + Units.speedUnit
+    SettingsSection.ALERTS -> if (AlertSetup.enabled) "Limit +${AlertSetup.margin}" else "Off"
+    SettingsSection.VOICE -> (if (VoiceSetup.directions == "Off") "Off" else "On") + " · " + VoiceSetup.voice.substringAfter("(").substringBefore(")")
+    SettingsSection.STARTUP -> "Opens on ${StartSetup.openOn}"
+    SettingsSection.HOME -> if (HomeSetup.fourTiles) "4 tiles" else "2 tiles"
+    SettingsSection.LOCATION -> LocationSetup.scene
+    SettingsSection.TRIPS -> if (TripSetup.autoRecord) "Auto-record" else "Not recording"
+    SettingsSection.PLACES -> listOfNotNull(state.places.home?.let { "Home" }, state.places.work?.let { "Work" }).joinToString(", ").ifBlank { "Not set" } +
+        (if (state.places.favourites.isNotEmpty()) " +${state.places.favourites.size}" else "")
+    SettingsSection.IPHONE -> if (state.link.phase == LinkPhase.CONNECTED) "Connected" else "Not connected"
+    SettingsSection.OBD -> "${ObdSetup.pages.size} pages"
+    SettingsSection.ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
+}
+
+@Composable
+private fun SearchBox() {
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(22.dp)).background(Palette.panel).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SvgIcon(Icon.SEARCH, Palette.muted, 16.dp)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f)) {
+            if (SettingsUi.query.isEmpty()) Text("Search settings", color = Palette.muted, fontSize = 15.sp)
+            BasicTextField(
+                SettingsUi.query, { SettingsUi.query = it }, singleLine = true,
+                textStyle = TextStyle(color = Palette.text, fontSize = 15.sp), cursorBrush = SolidColor(Palette.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (SettingsUi.query.isNotEmpty()) IconButton(Icon.CLOSE, { SettingsUi.query = "" }, size = 32.dp)
+    }
+}
+
+@Composable
+private fun SectionTile(s: SettingsSection, value: String, modifier: Modifier) {
+    val on = SettingsUi.section == s
+    Column(
+        modifier.height(50.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (on) Palette.accent.copy(alpha = 0.18f) else Palette.panel)
+            .then(if (on) Modifier.border(1.dp, Palette.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)) else Modifier)
+            .clickable { SettingsUi.section = s }
+            .padding(horizontal = 10.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(s.title, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, color = if (s == SettingsSection.IPHONE && value == "Connected") Palette.good else Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+// ---- building blocks -------------------------------------------------------------------------
+
+@Composable
+private fun Header(title: String, subtitle: String, onReset: (() -> Unit)?, extra: @Composable RowScope.() -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Palette.muted, fontSize = 13.sp, maxLines = 2)
+        }
+        extra()
+        if (onReset != null) {
+            Text(
+                "Reset", color = Palette.text, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp)).clickable(onClick = onReset).padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SetRow(title: String, sub: String? = null, enabled: Boolean = true, control: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 46.dp).clip(RoundedCornerShape(14.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (enabled) Palette.text else Palette.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            sub?.let { Text(it, color = Palette.muted, fontSize = 12.sp, maxLines = 2) }
+        }
+        control()
+    }
+}
+
+@Composable
+private fun ToggleRow(title: String, sub: String?, on: Boolean, onChange: (Boolean) -> Unit) = SetRow(title, sub) { Toggle(on, onChange) }
+
+@Composable
+private fun ChoiceRow(title: String, sub: String?, options: List<String>, selected: String, onSelect: (String) -> Unit) =
+    SetRow(title, sub) { Segmented(options, selected, onSelect) }
+
+@Composable
+private fun StepRow(title: String, sub: String?, value: String, unit: String, onMinus: () -> Unit, onPlus: () -> Unit) =
+    SetRow(title, sub) { Stepper(value, unit, onMinus, onPlus) }
+
+/** A row that only works when parked, like pairing or deleting. */
+@Composable
+private fun ParkedRow(title: String, state: GlanceState, action: String, onClick: () -> Unit) {
+    val parked = (state.vehicle.speedKmh ?: 0.0) < 5
+    SetRow(title, enabled = parked) {
+        if (parked) {
+            Text(
+                action, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        } else {
+            SvgIcon(Icon.LOCK, Palette.muted, 14.dp)
+            Text("When parked", color = Palette.muted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun ActionChip(text: String, onClick: () -> Unit) = Text(
+    text, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+    modifier = Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+)
+
+// ---- sections --------------------------------------------------------------------------------
+
+@Composable
+private fun ColumnScope.DisplaySection(state: GlanceState) {
+    val c = LocalContext.current
+    var dayNight by remember { mutableStateOf(Prefs.dayNight(c)) }
+    fun save() = DisplaySetup.save(c)
+    Header("Display and units", "Applies to every screen", { DisplaySetup.reset(c); dayNight = "auto"; save(); Health.applyLook(c) })
+    ChoiceRow("Day and night", if (dayNight == "auto") "Auto follows sunrise and sunset" else null, listOf("Auto", "Day", "Night"), dayNight.replaceFirstChar { it.uppercase() }) {
+        dayNight = it.lowercase(); Prefs.setDayNight(c, dayNight); Health.applyLook(c)
+    }
+    SetRow("Brightness", if (DisplaySetup.brightness < 0) "Follows the phone" else "Dims when the phone gets hot") {
+        Text(if (DisplaySetup.brightness < 0) "Phone" else "${(DisplaySetup.brightness * 100).toInt()}%", color = Palette.muted, fontSize = 13.sp)
+        Slider(
+            value = if (DisplaySetup.brightness < 0) 0.6f else DisplaySetup.brightness, onValueChange = { DisplaySetup.brightness = it.coerceIn(0.1f, 1f) },
+            onValueChangeFinished = { save() }, modifier = Modifier.width(160.dp),
+            colors = SliderDefaults.colors(thumbColor = Palette.text, activeTrackColor = Palette.accent, inactiveTrackColor = Palette.panel2),
+        )
+        if (DisplaySetup.brightness >= 0) ActionChip("Phone") { DisplaySetup.brightness = -1f; save() }
+    }
+    ChoiceRow("Speed and distance", null, listOf("km/h, km", "mph, mi"), if (DisplaySetup.mph) "mph, mi" else "km/h, km") { DisplaySetup.mph = it.startsWith("mph"); save() }
+    ChoiceRow("Altitude and temperature", null, listOf("m, °C", "ft, °F"), if (DisplaySetup.feet) "ft, °F" else "m, °C") { DisplaySetup.feet = it.startsWith("ft"); save() }
+    ChoiceRow("Clock", null, listOf("24 h", "12 h"), if (DisplaySetup.clock24) "24 h" else "12 h") { DisplaySetup.clock24 = it == "24 h"; save() }
+    SetRow("Accent colour", "Buttons, route line, highlights") {
+        for (key in Styles.names.keys) {
+            val col = Styles.of(key, state.night).accent
+            val on = state.style == key
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(col)
+                    .then(if (on) Modifier.border(3.dp, Palette.text, CircleShape) else Modifier)
+                    .clickable { Prefs.setStyle(c, key); Health.applyLook(c) },
+            )
+        }
+    }
+    ChoiceRow("Text size", null, listOf("Normal", "Large"), if (DisplaySetup.largeText) "Large" else "Normal") { DisplaySetup.largeText = it == "Large"; save() }
+}
+
+@Composable
+private fun ColumnScope.AlertsSection(state: GlanceState) {
+    val c = LocalContext.current
+    fun save() = AlertSetup.save(c)
+    val previewLimit = 60
+    val previewSpeed = previewLimit + AlertSetup.margin + 1
+    Header("Speed alerts", "Preview: limit $previewLimit, you at $previewSpeed", { AlertSetup.reset(); save() }) {
+        val over = AlertSetup.over(previewSpeed.toDouble(), previewLimit) != null
+        Column(
+            Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(if (over && AlertSetup.how != "Off") Palette.warn else Palette.panel2),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text("$previewSpeed", color = if (over) Color(0xFF1A1200) else Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+            Text("km/h", color = if (over) Color(0xFF1A1200) else Palette.muted, fontSize = 10.sp)
+        }
+        LimitSign(previewLimit, 46.dp)
+    }
+    ToggleRow("Speed alert", null, AlertSetup.enabled) { AlertSetup.enabled = it; save() }
+    StepRow("Warn me above the limit by", "Under this, nothing happens. Stops flicker at the edge.", "+${AlertSetup.margin}", "km/h",
+        { AlertSetup.margin = (AlertSetup.margin - 1).coerceAtLeast(0); save() }, { AlertSetup.margin = (AlertSetup.margin + 1).coerceAtMost(20); save() })
+    ChoiceRow("How to warn", null, AlertSetup.modes, AlertSetup.how) { AlertSetup.how = it; save() }
+    StepRow("My own top speed", if (AlertSetup.ownTop == 0) "Off" else "Warns even where no limit is known", if (AlertSetup.ownTop == 0) "Off" else "${AlertSetup.ownTop}", if (AlertSetup.ownTop == 0) "" else "km/h",
+        { AlertSetup.ownTop = (AlertSetup.ownTop - 10).coerceAtLeast(0); save() }, { AlertSetup.ownTop = (AlertSetup.ownTop + 10).coerceAtMost(150); save() })
+    ToggleRow("Speed cameras", "From map data, 400 m ahead", AlertSetup.cameras) { AlertSetup.cameras = it; save() }
+    ToggleRow("Use my top speed only where no limit is known", "Limits come from map data; not every road has one", AlertSetup.onlyKnown) { AlertSetup.onlyKnown = it; save() }
+}
+
+@Composable
+private fun ColumnScope.VoiceSection() {
+    val c = LocalContext.current
+    fun save() = VoiceSetup.save(c)
+    Header("Voice and maps", "Turn-by-turn and the offline map cache", { VoiceSetup.reset(); save() })
+    ChoiceRow("Spoken directions", if (VoiceSetup.directions == "Alerts only") "Only speed and camera alerts speak" else null, VoiceSetup.modes, VoiceSetup.directions) { VoiceSetup.directions = it; save() }
+    ChoiceRow("Voice", "Uses the phone's text-to-speech", VoiceSetup.voices, VoiceSetup.voice) { VoiceSetup.voice = it; save() }
+    var cleared by remember { mutableStateOf(false) }
+    SetRow("Map cache", if (cleared) "Cleared" else "Roads you've seen are kept (up to 200 MB) so they still draw without internet") {
+        ActionChip("Clear") {
+            runCatching { org.maplibre.android.offline.OfflineManager.getInstance(c).clearAmbientCache(null) }
+            cleared = true
+        }
+    }
+    SetRow("Search and routes", "Places: Photon (OpenStreetMap). Routes: OSRM. Both need internet; the last route is kept offline.") {}
+}
+
+@Composable
+private fun ColumnScope.StartupSection() {
+    val c = LocalContext.current
+    var power by remember { mutableStateOf(Prefs.openOnPower(c)) }
+    var auto by remember { mutableStateOf(Prefs.autostart(c)) }
+    var home by remember { mutableStateOf(Launcher.isHomeEnabled(c)) }
+    fun save() = StartSetup.save(c)
+    Header("Start-up", "What happens when the car starts", { StartSetup.reset(c); power = true; auto = true; save() })
+    ToggleRow("Start Speedo when the phone gets power", "Like a car screen: on with the ignition", power) { power = it; Prefs.setOpenOnPower(c, it) }
+    ChoiceRow("Open on", null, StartSetup.openModes, StartSetup.openOn) { StartSetup.openOn = it; save() }
+    ToggleRow("Keep screen on while driving", null, StartSetup.keepScreenOn) { StartSetup.keepScreenOn = it; save() }
+    ToggleRow("Connect to iPhone automatically", "Bluetooth link starts with the phone", auto) { auto = it; Prefs.setAutostart(c, it) }
+    ChoiceRow("Menu", if (StartSetup.menuAlways) "Always on the left" else "Hidden behind the arrow on the left", listOf("Arrow", "Always shown"), if (StartSetup.menuAlways) "Always shown" else "Arrow") {
+        StartSetup.menuAlways = it == "Always shown"; save()
+    }
+    ToggleRow("Use Speedo as the home screen", "The Home button returns to Speedo. Pick Speedo in the list that opens.", home) { home = it; Launcher.setHomeEnabled(c, it) }
+    SetRow("Let Speedo open itself", "Needed to come to the front when power comes on") {
+        ActionChip(if (Launcher.canDrawOverlays(c)) "Allowed ✓" else "Allow") { Launcher.askDrawOverlays(c) }
+        ActionChip(if (Launcher.ignoringBatteryOptimisation(c)) "Background ✓" else "Background") { Launcher.askBatteryExemption(c) }
+    }
+}
+
+@Composable
+private fun ColumnScope.HomeSection() {
+    val c = LocalContext.current
+    fun save() = HomeSetup.save(c)
+    Header("Home screen", "Same as editing the dash with the pencil on Home", { HomeSetup.reset(); save() })
+    ChoiceRow("Tiles on the dash", null, listOf("2", "4"), if (HomeSetup.fourTiles) "4" else "2") { HomeSetup.fourTiles = it == "4"; save() }
+    SetRow("Tile readings", "${Tile.entries.size} to choose from") {
+        Text(HomeSetup.tiles.take(if (HomeSetup.fourTiles) 4 else 2).joinToString(" · ") { it.label }, color = Palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        ActionChip("Change") { HomeSetup.editing = true; Ui.screen = Screen.HOME }
+    }
+    ChoiceRow("Speed shape", null, listOf("Square", "Circle"), if (HomeSetup.circleSpeed) "Circle" else "Square") { HomeSetup.circleSpeed = it == "Circle"; save() }
+    ChoiceRow("Music bar", "On the dash side, never on the map", listOf("Top", "Bottom"), if (HomeSetup.ribbonTop) "Top" else "Bottom") { HomeSetup.ribbonTop = it == "Top"; save() }
+    ToggleRow("Save-location button", "Small pin in the map corner", HomeSetup.savePin) { HomeSetup.savePin = it; save() }
+    ToggleRow("Double-tap map for full screen", "Back returns to where you were", HomeSetup.doubleTapMap) { HomeSetup.doubleTapMap = it; save() }
+    ToggleRow("Speed camera banner", "Shows in the dash, not on the map", HomeSetup.cameraBanner) { HomeSetup.cameraBanner = it; save() }
+}
+
+@Composable
+private fun ColumnScope.LocationSection() {
+    val c = LocalContext.current
+    fun save() = LocationSetup.save(c)
+    Header("Location screen", "Where you are, how high, which way", { LocationSetup.reset(); save() })
+    ChoiceRow("Scene", null, LocationSetup.scenes, LocationSetup.scene) { LocationSetup.scene = it; save() }
+    ChoiceRow("Compass strip", null, LocationSetup.compassModes, LocationSetup.compass) { LocationSetup.compass = it; save() }
+    ToggleRow("Show coordinates", null, LocationSetup.showCoords) { LocationSetup.showCoords = it; save() }
+    StepRow("Climbing badge", "Shows when the road is steeper than", "${LocationSetup.climbPct}", "%",
+        { LocationSetup.climbPct = (LocationSetup.climbPct - 1).coerceAtLeast(1); save() }, { LocationSetup.climbPct = (LocationSetup.climbPct + 1).coerceAtMost(15); save() })
+    ToggleRow("Save-this-spot button", null, LocationSetup.savePin) { LocationSetup.savePin = it; save() }
+    ToggleRow("Double-tap turn card for full map", null, LocationSetup.doubleTapTurn) { LocationSetup.doubleTapTurn = it; save() }
+}
+
+@Composable
+private fun ColumnScope.TripsSection(state: GlanceState) {
+    val c = LocalContext.current
+    fun save() = TripSetup.save(c)
+    val count = com.speedo.car.trips.Trips.list.value.size
+    Header("Trips", "Stored only on this phone · $count trips", { TripSetup.reset(); save() })
+    ToggleRow("Record trips automatically", "Starts when you move, stops when you park", TripSetup.autoRecord) { TripSetup.autoRecord = it; save() }
+    StepRow("Hide recordings shorter than", "Like moving the car in the lot", "%.1f".format(Locale.US, TripSetup.hideShortKm), "km",
+        { TripSetup.hideShortKm = (TripSetup.hideShortKm - 0.1).coerceAtLeast(0.0); save() }, { TripSetup.hideShortKm = (TripSetup.hideShortKm + 0.1).coerceAtMost(5.0); save() })
+    ToggleRow("Ignore GPS jumps", "One-second spikes like 250 km/h", TripSetup.ignoreJumps) { TripSetup.ignoreJumps = it; save() }
+    StepRow("Hard brake means losing", "Per second. Lower catches more", "${TripSetup.hardBrakeKmhPerS}", "km/h",
+        { TripSetup.hardBrakeKmhPerS = (TripSetup.hardBrakeKmhPerS - 1).coerceAtLeast(6); save() }, { TripSetup.hardBrakeKmhPerS = (TripSetup.hardBrakeKmhPerS + 1).coerceAtMost(25); save() })
+    StepRow("Count as traffic below", null, "${TripSetup.trafficKmh}", "km/h",
+        { TripSetup.trafficKmh = (TripSetup.trafficKmh - 1).coerceAtLeast(5); save() }, { TripSetup.trafficKmh = (TripSetup.trafficKmh + 1).coerceAtMost(40); save() })
+    ChoiceRow("Colour routes by", null, TripSetup.colourModes, TripSetup.colourBy) { TripSetup.colourBy = it; save() }
+    ParkedRow("Export or clear trips", state, "Open Trips") { Ui.screen = Screen.TRIPS }
+}
+
+@Composable
+private fun ColumnScope.PlacesSection(state: GlanceState) {
+    val c = LocalContext.current
+    fun save() = PlacesSetup.save(c)
+    val p = state.places
+    val here = state.gps?.let { Destination(it.lat, it.lon, null) }
+    Header("Places", "Home, Work and favourites", { PlacesSetup.reset(); save() })
+    for ((name, d) in listOf("Home" to p.home, "Work" to p.work)) {
+        SetRow(name, d?.label() ?: "Not set") {
+            if (here != null) ActionChip("Set to here") { if (name == "Home") Controls.setHome(here.copy(name = "Home")) else Controls.setWork(here.copy(name = "Work")) }
+            state.destination?.let { dest -> ActionChip("Use destination") { if (name == "Home") Controls.setHome(dest) else Controls.setWork(dest) } }
+        }
+    }
+    ToggleRow("Suggest where I usually go next", "The big button on Places", PlacesSetup.suggest) { PlacesSetup.suggest = it; save() }
+    StepRow("Find places from my trips", "After this many visits", "${PlacesSetup.findAfter}", "visits",
+        { PlacesSetup.findAfter = (PlacesSetup.findAfter - 1).coerceAtLeast(2); save() }, { PlacesSetup.findAfter = (PlacesSetup.findAfter + 1).coerceAtMost(10); save() })
+    ChoiceRow("Sort favourites by", null, PlacesSetup.sorts, PlacesSetup.sortBy) { PlacesSetup.sortBy = it; save() }
+    ChoiceRow("Place sent from iPhone", null, listOf("Ask first", "Start route"), if (PlacesSetup.askFirst) "Ask first" else "Start route") { PlacesSetup.askFirst = it == "Ask first"; save() }
+    if (PlacesSetup.dismissed.isNotEmpty()) SetRow("Spots marked “Not a place”", "${PlacesSetup.dismissed.size} hidden") { ActionChip("Show again") { PlacesSetup.dismissed = emptyList(); save() } }
+}
+
+@Composable
+private fun ColumnScope.IphoneSection(state: GlanceState) {
+    val c = LocalContext.current
+    fun save() = IphoneSetup.save(c)
+    val linked = state.link.phase == LinkPhase.CONNECTED
+    Header(state.link.iphoneName ?: "iPhone", if (linked) "Bluetooth connected" + if (state.network.onIphoneHotspot) " · hotspot connected" else "" else state.link.detail, { IphoneSetup.reset(); save() })
+    ToggleRow("Show calls on Home", "Takes the tile area, never the map", IphoneSetup.callsOnHome) { IphoneSetup.callsOnHome = it; save() }
+    ChoiceRow("Messages while driving", "Text is always hidden while moving", IphoneSetup.messageModes, IphoneSetup.messageMode) { IphoneSetup.messageMode = it; save() }
+    SetRow("Apps that can notify", if (IphoneSetup.apps.isEmpty()) "All apps" else null) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (row in IphoneSetup.knownApps.chunked(5)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (app in row) {
+                        val on = app in IphoneSetup.apps
+                        Text(
+                            app, color = if (on) Palette.bg else Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (on) Palette.text else Color.Transparent)
+                                .border(1.dp, if (on) Palette.text else Palette.line, RoundedCornerShape(14.dp))
+                                .clickable { IphoneSetup.apps = if (on) IphoneSetup.apps - app else IphoneSetup.apps + app; save() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+    ToggleRow("Quiet drive", "Hold everything except calls", IphoneSetup.quietDrive) { IphoneSetup.quietDrive = it; save() }
+    StepRow("Warn when iPhone battery is below", state.iphoneBattery?.let { "Now $it%" }, "${IphoneSetup.batteryWarn}", "%",
+        { IphoneSetup.batteryWarn = (IphoneSetup.batteryWarn - 5).coerceAtLeast(5); save() }, { IphoneSetup.batteryWarn = (IphoneSetup.batteryWarn + 5).coerceAtMost(50); save() })
+    ParkedRow("Forget or re-pair iPhone", state, "Bluetooth") { Launcher.openBluetoothSettings(c) }
+}
+
+@Composable
+private fun ColumnScope.ObdSection(state: GlanceState) {
+    val c = LocalContext.current
+    fun save() = ObdSetup.save(c)
+    Header("OBD", "Adapter not set up yet. Pages use phone sensors until then.", { ObdSetup.reset(); save() })
+    SetRow("Pages", "Swipe between them on the OBD tab") {
+        for (p in ObdSetup.pages) Text(p, color = Palette.text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Palette.line, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp))
+    }
+    ChoiceRow("Readings per side", null, listOf("2", "3"), "${ObdSetup.perSide}") { ObdSetup.perSide = it.toInt(); save() }
+    StepRow("Redline", "Shift lights fill up to here", "${ObdSetup.redline}", "rpm",
+        { ObdSetup.redline = (ObdSetup.redline - 250).coerceAtLeast(3000); save() }, { ObdSetup.redline = (ObdSetup.redline + 250).coerceAtMost(9000); save() })
+    StepRow("Shift-up hint for economy", null, "${ObdSetup.shiftHint}", "rpm",
+        { ObdSetup.shiftHint = (ObdSetup.shiftHint - 100).coerceAtLeast(1500); save() }, { ObdSetup.shiftHint = (ObdSetup.shiftHint + 100).coerceAtMost(4000); save() })
+    StepRow("Warn: coolant above", "High priority", "${ObdSetup.coolantWarn}", "°C",
+        { ObdSetup.coolantWarn = (ObdSetup.coolantWarn - 1).coerceAtLeast(90); save() }, { ObdSetup.coolantWarn = (ObdSetup.coolantWarn + 1).coerceAtMost(120); save() })
+    StepRow("Warn: battery below", null, "%.1f".format(Locale.US, ObdSetup.batteryWarn / 10.0), "V",
+        { ObdSetup.batteryWarn = (ObdSetup.batteryWarn - 1).coerceAtLeast(110); save() }, { ObdSetup.batteryWarn = (ObdSetup.batteryWarn + 1).coerceAtMost(130); save() })
+    ParkedRow("Pair adapter", state, "Bluetooth") { Launcher.openBluetoothSettings(c) }
+}
+
+@Composable
+private fun ColumnScope.AboutSection(state: GlanceState, onRequestPermissions: () -> Unit) {
+    val c = LocalContext.current
+    Header("Speedo Car ${BuildConfig.VERSION_NAME}", "Your own car screen, fed by your iPhone", null)
+    SetRow("Permissions", "Bluetooth, location and notifications") { ActionChip("Grant", onRequestPermissions) }
+    SetRow("Phone temperature", "Now ${state.batteryTempC?.let { "%.0f °C".format(it) } ?: "–"}. Speedo dims the screen above ${HOT_C.toInt()} °C.") {}
+    SetRow("Diagnostics report", "Share the link log and settings when something misbehaves") { ActionChip("Share") { Diagnostics.share(c) } }
+    SetRow("App info", null) { ActionChip("Open") { Launcher.openAppSettings(c) } }
+    Text(NOTICES, color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(6.dp))
+}
+
 const val NOTICES = """Speedo Car is free software: GPL-3.0-or-later.
 • Widget board, launcher and service ideas adapted from DiPlay (GPL-3.0).
 • Map © OpenStreetMap contributors (ODbL). Tiles by OpenFreeMap. Rendered with MapLibre Native (BSD-2-Clause).
@@ -117,14 +493,3 @@ const val NOTICES = """Speedo Car is free software: GPL-3.0-or-later.
 • Speed limits and cameras: OpenStreetMap via the Overpass API.
 • AndroidX, Jetpack Compose and Kotlin (Apache-2.0).
 • ANCS and AMS are Apple's published Bluetooth accessory services. Speedo does not use CarPlay."""
-
-@Composable
-private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = Palette.muted, fontSize = 13.sp)
-        }
-        Switch(checked = checked, onCheckedChange = onChange, colors = SwitchDefaults.colors(checkedTrackColor = Palette.accent))
-    }
-}

@@ -127,7 +127,17 @@ open --es trips list --es night day
 shot 19d-trips-day 6
 open --es night night
 open --es screen places
-shot 20-places 4
+shot 20-places 6
+open --es screen iphone --es show message
+shot 20b-iphone-this-drive 4
+open --es show clear
+for sec in display alerts voice startup home location trips places iphone obd about; do
+  open --es screen settings --es settings $sec
+  shot 22-settings-$sec 3
+done
+open --es screen settings --es settings display --es night day
+shot 22-settings-display-day 5
+open --es night night --es screen home
 open --es show hot --es screen location
 shot 21-heat-warning 4
 

@@ -54,6 +54,15 @@ object DestinationIntake {
             }
             return
         }
+        if (source == "the iPhone" && com.speedo.car.ui.PlacesSetup.askFirst) {
+            // Settings → Places → "Ask first": the place waits on Home with a Go button.
+            main.post {
+                Glance.setDestination(d, "From $source at $time: tap Go to start")
+                Controls.updatePlaces { it.withRecent(d) }
+                Glance.log("Destination from $source waiting for Go: ${d.label()}")
+            }
+            return
+        }
         main.post {
             Glance.setDestination(d, "From $source at $time")
             Glance.log("Destination from $source: ${d.label()}")

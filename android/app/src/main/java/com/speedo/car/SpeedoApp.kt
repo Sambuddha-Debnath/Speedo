@@ -21,15 +21,14 @@ class SpeedoApp : Application() {
         runCatching {
             OfflineManager.getInstance(this).setMaximumAmbientCacheSize(200L * 1024 * 1024, null)
         }.onFailure { Glance.log("Map cache size not set: ${it.message}") }
-        com.speedo.car.ui.HomeSetup.load(this)
-        com.speedo.car.ui.LocationSetup.load(this)
-        com.speedo.car.trips.TripSetup.load(this)
+        com.speedo.car.ui.loadAllSetup(this)
         Health.applyLook(this)
         Health.start(this)
         Trips.init(this)
         Controls.fixListeners += { fix -> RoadWatcher.onFix(fix) }
         Controls.fixListeners += { fix -> Trips.onFix(fix, Glance.state.value.speedLimitKmh) }
         Controls.fixListeners += { fix -> Health.onFix(this, fix) }
+        Controls.fixListeners += { fix -> com.speedo.car.ui.AlertSetup.onFix(fix) }
         Glance.log("Speedo ${BuildConfig.VERSION_NAME} started")
     }
 }

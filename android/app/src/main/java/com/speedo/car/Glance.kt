@@ -66,6 +66,8 @@ data class GlanceState(
     val night: Boolean = true,
     val style: String = "blue",
     val batteryTempC: Float? = null,
+    /** iPhone battery %, from its Bluetooth Battery Service. */
+    val iphoneBattery: Int? = null,
     val speedLimitKmh: Int? = null,
     val cameraAheadM: Int? = null,
     val roadName: String? = null,

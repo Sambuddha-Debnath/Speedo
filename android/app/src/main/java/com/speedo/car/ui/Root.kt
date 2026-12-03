@@ -63,9 +63,29 @@ object Ui {
 @Composable
 fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
     val state by Glance.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? android.app.Activity
+    val hot = (state.batteryTempC ?: 0f) >= HOT_C
+    // Brightness: the Display setting, dimmed when the phone is hot.
+    androidx.compose.runtime.LaunchedEffect(DisplaySetup.brightness, hot) {
+        activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = if (hot) 0.25f else DisplaySetup.brightness } }
+    }
+    androidx.compose.runtime.LaunchedEffect(StartSetup.keepScreenOn) {
+        val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        activity?.window?.let { if (StartSetup.keepScreenOn) it.addFlags(flag) else it.clearFlags(flag) }
+    }
+    androidx.compose.runtime.LaunchedEffect(Ui.screen) { com.speedo.car.Prefs.setStr(context, "start_last_screen", Ui.screen.name) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * if (DisplaySetup.largeText) 1.15f else 1f),
+    ) {
     Box(Modifier.fillMaxSize().background(Palette.bg)) {
     Row(Modifier.fillMaxSize()) {
-        MenuTab(linkColor(state.link)) { Ui.menuOpen = true }
+        if (StartSetup.menuAlways) {
+            Rail(Ui.screen, linkColor(state.link), state.demo) { Ui.screen = it; Ui.searchOpen = false }
+        } else {
+            MenuTab(linkColor(state.link)) { Ui.menuOpen = true }
+        }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             Crossfade(Ui.screen, label = "screen") { screen ->
                 when (screen) {
@@ -82,7 +102,10 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
                 SearchPanel(state, Ui.searchQuery) { Ui.searchOpen = false }
             }
             val call = state.call
-            val banner = state.banner
+            val banner = state.banner?.takeIf { IphoneSetup.allowed(it) }
+            androidx.compose.runtime.LaunchedEffect(banner?.uid) {
+                if (banner != null && IphoneSetup.messageMode == "Read aloud") com.speedo.car.Controls.readAloud(banner)
+            }
             if (Ui.screen == Screen.HOME) {
                 // Home shows calls and messages in its dash, never over the map.
             } else if (call != null) {
@@ -110,6 +133,7 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
         }
     }
     }
+    }
 }
 
 /** Battery temperature at which Speedo warns and dims. */
@@ -135,7 +159,7 @@ private fun Rail(current: Screen, linkDot: Color, demo: Boolean, onSelect: (Scre
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(Units.clock(now), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         if (demo) Text("DEMO DATA", color = Palette.warn, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         for (s in Screen.entries) {
             val selected = s == current

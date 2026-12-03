@@ -27,6 +27,18 @@ object Controls {
         link?.media(command) ?: Glance.log("Music control ignored: the iPhone is not linked")
     }
 
+    /** Reads an iPhone message aloud: who, which app, and the text. */
+    fun readAloud(n: com.speedo.core.PhoneNotification) {
+        val text = listOf(n.title.ifBlank { n.appName }, "on ${n.appName}", n.message).filter { it.isNotBlank() }.joinToString(". ")
+        navigator.readAloud(text)
+    }
+
+    /** Dismisses an iPhone notification (ANCS negative action, e.g. clear a reminder). */
+    fun dismissNotification(uid: Long) {
+        link?.notificationAction(uid, positive = false)
+        Glance.update { s -> s.copy(notifications = s.notifications.filterNot { it.uid == uid }, banner = if (s.banner?.uid == uid) null else s.banner) }
+    }
+
     fun answerCall(uid: Long) = link?.notificationAction(uid, positive = true)
 
     fun declineCall(uid: Long) = link?.notificationAction(uid, positive = false)

@@ -28,18 +28,18 @@ enum class Tile(val label: String, val obd: Boolean = false) {
         val v = s.vehicle
         val t = v.trip
         return when (this) {
-            TRIP -> "%.1f".format(t.distanceKm) to "km"
-            AVERAGE -> (if (t.movingSeconds > 30) t.averageKmh.roundToInt().toString() else "–") to "km/h"
-            ALTITUDE -> (v.altitudeM?.roundToInt()?.toString() ?: "–") to "m"
+            TRIP -> Units.distance(t.distanceKm) to Units.distanceUnit
+            AVERAGE -> (if (t.movingSeconds > 30) Units.speed(t.averageKmh) else "–") to Units.speedUnit
+            ALTITUDE -> Units.altitude(v.altitudeM) to Units.altitudeUnit
             HEADING -> (v.headingDeg?.let { compass(it) } ?: "–") to (v.headingDeg?.let { "${it.roundToInt()}°" } ?: "")
-            TOP_SPEED -> (if (t.maxSpeedKmh > 0) t.maxSpeedKmh.roundToInt().toString() else "–") to "km/h"
+            TOP_SPEED -> (if (t.maxSpeedKmh > 0) Units.speed(t.maxSpeedKmh) else "–") to Units.speedUnit
             TRIP_TIME -> (t.movingSeconds / 60).roundToInt().toString() to "min"
             GRADE -> (v.gradePct?.let { (if (it > 0) "+" else "") + it.roundToInt() } ?: "–") to "%"
             HARD_BRAKES -> t.harshBraking.toString() to ""
-            PHONE_TEMP -> (s.batteryTempC?.roundToInt()?.toString() ?: "–") to "°C"
-            CLOCK_ETA -> (s.nav?.arrivalAtMillis?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "–") to ""
+            PHONE_TEMP -> Units.temp(s.batteryTempC?.toDouble()) to Units.tempUnit
+            CLOCK_ETA -> (s.nav?.arrivalAtMillis?.let { Units.clock(it) } ?: "–") to ""
             RPM -> (v.rpm?.roundToInt()?.toString() ?: "–") to "rpm"
-            COOLANT -> (v.coolantC?.roundToInt()?.toString() ?: "–") to "°C"
+            COOLANT -> Units.temp(v.coolantC) to Units.tempUnit
         }
     }
 

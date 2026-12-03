@@ -45,12 +45,8 @@ class MainActivity : ComponentActivity() {
         }
         askPermissions()
         LinkService.start(this)
+        if (intent?.hasExtra("screen") != true) Ui.screen = com.speedo.car.ui.StartSetup.firstScreen(this)
         handle(intent)
-        lifecycleScope.launch {
-            Glance.state.map { (it.batteryTempC ?: 0f) >= HOT_C }.distinctUntilChanged().collect { hot ->
-                window.attributes = window.attributes.apply { screenBrightness = if (hot) 0.25f else -1f }
-            }
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -103,6 +99,9 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra("loc")?.let { scene ->
             com.speedo.car.ui.LocationSetup.scene = scene.replaceFirstChar { it.uppercaseChar() }
+        }
+        intent.getStringExtra("settings")?.let { name ->
+            com.speedo.car.ui.SettingsSection.entries.firstOrNull { it.name.equals(name, true) }?.let { com.speedo.car.ui.SettingsUi.section = it }
         }
         when (intent.getStringExtra("trips")) {
             "open" -> com.speedo.car.trips.Trips.list.value.firstOrNull()?.let { com.speedo.car.ui.TripsUi.openId = it.id }

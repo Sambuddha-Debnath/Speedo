@@ -115,7 +115,7 @@ fun LocationScreen(state: GlanceState) {
 private fun LocationHeader(state: GlanceState) {
     val now = rememberNow(10_000)
     Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(Units.clock(now), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(10.dp))
         Text("Location", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
         val acc = state.gps?.accuracy
@@ -161,7 +161,7 @@ private fun NavStrip(nav: NavState, modifier: Modifier) {
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(arrival?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: "–", color = Palette.good, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text(arrival?.let { Units.clock(it) } ?: "–", color = Palette.good, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Text(remainingM?.let { Instructions.shortDistance(it) } ?: "", color = Palette.muted, fontSize = 12.sp)
             }
         }
@@ -198,20 +198,20 @@ private fun SpeedCard(state: GlanceState, modifier: Modifier) {
     val speed = v.speedKmh
     val limit = state.speedLimitKmh
     val over = if (speed != null && limit != null) speed - limit else null
+    val alert = AlertSetup.over(speed, limit)
     val color = when {
-        over == null -> Palette.text
-        over > 15 -> Palette.bad
-        over > 5 -> Palette.warn
-        else -> Palette.text
+        alert == null -> Palette.text
+        alert > 10 -> Palette.bad
+        else -> Palette.warn
     }
     Column(
         modifier.clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(speed?.roundToInt()?.toString() ?: "–", color = color, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
-            Text(" km/h", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(top = 18.dp))
-            limit?.let { LimitSign(it, 62.dp) }
+            Text(Units.speed(speed), color = color, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
+            Text(" " + Units.speedUnit, color = Palette.muted, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(top = 18.dp))
+            limit?.let { LimitSign(Units.limit(it), 62.dp) }
         }
         Spacer(Modifier.height(8.dp))
         val top = maxOf((limit ?: 60) * 1.3, (speed ?: 0.0) + 5)
@@ -234,7 +234,7 @@ private fun SpeedCard(state: GlanceState, modifier: Modifier) {
                     over > 0.5 -> "${over.roundToInt()} over the limit"
                     else -> "${(-over).roundToInt()} below the limit"
                 },
-                color = if (over != null && over > 5) color else Palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
+                color = if (alert != null) color else Palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
             )
             val t = v.trip
             Text(
@@ -271,8 +271,8 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
             ) {
                 Text("Altitude", color = sceneText.copy(alpha = 0.75f), fontSize = 13.sp)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(v.altitudeM?.roundToInt()?.toString() ?: "–", color = sceneText, fontSize = 52.sp, fontWeight = FontWeight.Bold, lineHeight = 52.sp)
-                    Text(" m", color = sceneText.copy(alpha = 0.75f), fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
+                    Text(Units.altitude(v.altitudeM), color = sceneText, fontSize = 52.sp, fontWeight = FontWeight.Bold, lineHeight = 52.sp)
+                    Text(" " + Units.altitudeUnit, color = sceneText.copy(alpha = 0.75f), fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
                 }
                 val g = v.gradePct
                 if (g != null && abs(g) >= LocationSetup.climbPct) {

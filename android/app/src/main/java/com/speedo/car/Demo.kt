@@ -48,8 +48,7 @@ object Demo {
         Controls.setWork(Destination(work.lat, work.lon, "Work"))
         val day = 86_400_000L
         val now = System.currentTimeMillis()
-        fun commute(start: Long, from: LatLon, to: LatLon, brakeAt: Int?, slow: Double): List<com.speedo.core.TripSample> {
-            val n = 4200
+        fun commute(start: Long, from: LatLon, to: LatLon, brakeAt: Int?, slow: Double, n: Int = 4200): List<com.speedo.core.TripSample> {
             val out = ArrayList<com.speedo.core.TripSample>(n)
             var v = 0.0
             for (i in 0 until n) {
@@ -65,6 +64,9 @@ object Demo {
         Trips.saveNow(commute(now - 3 * day, home, work, null, 0.2), "Work")
         Trips.saveNow(commute(now - 2 * day, work, home, 2000, 0.0), "Home")
         Trips.saveNow(commute(now - day, home, work, null, -0.2), "Work")
+        val gym = LatLon(12.9720, 77.7110)
+        Trips.saveNow(commute(now - 3 * day + 10 * 3_600_000L, work, gym, null, -0.5, 900), null)
+        Trips.saveNow(commute(now - day + 10 * 3_600_000L, work, gym, null, -0.5, 900), null)
         Trips.saveNow((0 until 60).map { i -> com.speedo.core.TripSample(now - day / 2 + i * 1000L, home.lat + i * 0.00003, home.lon, 12.0, null, 6.0, 900.0) }, null)
         Glance.log("Demo: sample trips saved")
     }

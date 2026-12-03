@@ -92,3 +92,25 @@ class TripInsightsTest {
         }
     }
 }
+
+class PlaceFinderTest {
+    private val hour: (Long) -> Int = { ((it / 3_600_000L) % 24).toInt() }
+
+    @Test
+    fun repeatedUnsavedSpotIsFound() {
+        val gym = LatLon(12.9720, 77.7110)
+        val home = LatLon(13.0900, 77.6010)
+        val stops = listOf(
+            Stop(LatLon(12.97205, 77.71102), 18 * 3_600_000L, ended = true),
+            Stop(LatLon(12.97195, 77.71095), 42 * 3_600_000L, ended = false),
+            Stop(LatLon(13.09001, 77.60101), 19 * 3_600_000L, ended = true),
+            Stop(LatLon(13.09002, 77.60099), 43 * 3_600_000L, ended = true),
+            Stop(LatLon(12.5, 77.2), 10 * 3_600_000L, ended = true),
+        )
+        val found = PlaceFinder.find(stops, known = listOf(home), hourOf = hour)
+        assertEquals(1, found.size)
+        assertEquals(2, found[0].visits)
+        assertTrue(PlaceFinder.distanceKm(found[0].at, gym) < 0.05)
+        assertEquals("evenings", found[0].partOfDay)
+    }
+}

@@ -60,6 +60,14 @@ object DestinationResolver {
         return found.sortedBy { GpsVehicleEstimator.haversineKm(c.lat, c.lon, it.lat, it.lon) }
     }
 
+    /** A short area name for a spot ("Kadubeesanahalli"), from Photon's reverse lookup; null offline. */
+    fun areaName(lat: Double, lon: Double): String? = runCatching {
+        val f = JSONObject(get("https://photon.komoot.io/reverse?lat=$lat&lon=$lon&limit=1")).optJSONArray("features")?.optJSONObject(0)
+            ?: return null
+        val p = f.optJSONObject("properties") ?: return null
+        listOf("locality", "district", "street", "name", "city").map { p.optString(it) }.firstOrNull { it.isNotBlank() }
+    }.getOrNull()
+
     private fun feature(f: JSONObject, query: String): Destination {
         val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
         val p = f.optJSONObject("properties") ?: JSONObject()

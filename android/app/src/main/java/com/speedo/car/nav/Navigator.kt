@@ -54,10 +54,16 @@ class Navigator(private val context: Context) {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
-                val india = java.util.Locale("en", "IN")
-                if (tts?.isLanguageAvailable(india) ?: TextToSpeech.LANG_NOT_SUPPORTED >= TextToSpeech.LANG_AVAILABLE) tts?.language = india
+                val chosen = if (Prefs.str(context, "voice_voice", "English (India)") == "English (UK)") java.util.Locale.UK else java.util.Locale("en", "IN")
+                setVoice(chosen)
             }
         }
+    }
+
+    /** Picks the spoken voice's accent when the phone has it. */
+    fun setVoice(locale: java.util.Locale) {
+        if (!ttsReady) return
+        if ((tts?.isLanguageAvailable(locale) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE) tts?.language = locale
     }
 
     fun shutdown() {
@@ -147,6 +153,12 @@ class Navigator(private val context: Context) {
             return
         }
         announcer.next(route, state, fix.speedKmh?.toDouble())?.let(::say)
+    }
+
+    /** Reads a message aloud (iPhone tab "Play"); not tied to route voice mute. */
+    fun readAloud(text: String) {
+        if (!ttsReady) return
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "speedo-msg-${System.nanoTime()}")
     }
 
     private fun say(text: String) {

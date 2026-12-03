@@ -106,8 +106,8 @@ private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> 
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         ClockRow(nav)
-        val call = state.call
-        val banner = state.banner
+        val call = state.call?.takeIf { IphoneSetup.callsOnHome }
+        val banner = state.banner?.takeIf { IphoneSetup.allowed(it) }
         val moving = (state.vehicle.speedKmh ?: 0.0) > 5
         if (nav != null) {
             TurnCard(nav, Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTapTurn() }) }, compact = true)
@@ -135,7 +135,7 @@ private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> 
 private fun ClockRow(nav: NavState?) {
     val now = rememberNow(10_000)
     Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), color = Palette.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(Units.clock(now), color = Palette.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(8.dp))
         Text(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)), color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
         if (nav != null) {
@@ -152,12 +152,8 @@ private fun ClockRow(nav: NavState?) {
 
 /** Amber a little over the limit, red well over it. */
 private fun speedColors(speed: Double?, limit: Int?): Pair<Color, Color> {
-    if (speed == null || limit == null) return Palette.panel to Palette.text
-    return when {
-        speed > limit + 15 -> Palette.bad to Color.White
-        speed > limit + 5 -> Palette.warn to Color(0xFF1A1200)
-        else -> Palette.panel to Palette.text
-    }
+    val over = AlertSetup.over(speed, limit) ?: return Palette.panel to Palette.text
+    return if (over > 10) Palette.bad to Color.White else Palette.warn to Color(0xFF1A1200)
 }
 
 @Composable
@@ -169,8 +165,8 @@ private fun SpeedBox(speed: Double?, limit: Int?, size: Dp) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(speed?.roundToInt()?.toString() ?: "–", color = fg, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.44f).sp)
-        Text("km/h", color = if (fg == Palette.text) Palette.muted else fg, fontSize = 12.sp)
+        Text(Units.speed(speed), color = fg, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.44f).sp)
+        Text(Units.speedUnit, color = if (fg == Palette.text) Palette.muted else fg, fontSize = 12.sp)
     }
 }
 
@@ -179,7 +175,7 @@ private fun SpeedRow(state: GlanceState) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 92.dp)
         Spacer(Modifier.width(12.dp))
-        state.speedLimitKmh?.let { LimitSign(it, 62.dp); Spacer(Modifier.width(12.dp)) }
+        state.speedLimitKmh?.let { LimitSign(Units.limit(it), 62.dp); Spacer(Modifier.width(12.dp)) }
         Column(Modifier.weight(1f)) {
             Text(
                 state.roadName?.let { "On $it" } ?: if (state.speedLimitKmh == null) "Limit unknown here" else "Road limit",
@@ -199,9 +195,9 @@ private fun NavSpeedRow(state: GlanceState, nav: NavState) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 70.dp)
         Spacer(Modifier.width(8.dp))
-        state.speedLimitKmh?.let { LimitSign(it, 48.dp); Spacer(Modifier.width(10.dp)) }
+        state.speedLimitKmh?.let { LimitSign(Units.limit(it), 48.dp); Spacer(Modifier.width(10.dp)) }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text(arrival?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: "–", color = Palette.good, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(arrival?.let { Units.clock(it) } ?: "–", color = Palette.good, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
                 listOfNotNull(remainingS?.let { "${(it / 60).toInt().coerceAtLeast(1)} min" }, remainingM?.let { com.speedo.core.Instructions.shortDistance(it) }).joinToString(" · "),
                 color = Palette.muted, fontSize = 13.sp,
@@ -277,7 +273,7 @@ private fun DestinationPill(d: Destination) {
 private fun FullMapSpeed(state: GlanceState, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 64.dp)
-        state.speedLimitKmh?.let { LimitSign(it, 48.dp) }
+        state.speedLimitKmh?.let { LimitSign(Units.limit(it), 48.dp) }
     }
 }
 

@@ -331,6 +331,27 @@ class IphoneLink(private val context: Context) {
             main.post { onNotify(uuid, copy) }
         }
 
+        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, value: ByteArray, status: Int) {
+            val uuid = characteristic.uuid
+            val copy = value.copyOf()
+            main.post {
+                queue.done()
+                if (status == BluetoothGatt.GATT_SUCCESS) onNotify(uuid, copy)
+            }
+        }
+
+        @Deprecated("Used before Android 13")
+        @Suppress("DEPRECATION")
+        override fun onCharacteristicRead(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return
+            val uuid = characteristic.uuid
+            val copy = characteristic.value?.copyOf() ?: ByteArray(0)
+            main.post {
+                queue.done()
+                if (status == BluetoothGatt.GATT_SUCCESS) onNotify(uuid, copy)
+            }
+        }
+
         @Deprecated("Used before Android 13")
         @Suppress("DEPRECATION")
         override fun onCharacteristicChanged(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
@@ -399,6 +420,11 @@ class IphoneLink(private val context: Context) {
                 queue.enqueue("subscribe track") { write(g, entity, Ams.subscribeTrack()) }
             }
         }
+        // iPhone battery level (standard Battery Service), for the iPhone tab and the low-battery warning.
+        g.getService(BATTERY_SERVICE)?.getCharacteristic(BATTERY_LEVEL)?.let { level ->
+            enableNotify(g, level)
+            queue.enqueue("read battery") { readCharacteristic(g, level) }
+        }
         queue.enqueue("linked") {
             if (subscribed) {
                 val what = listOfNotNull(
@@ -440,6 +466,7 @@ class IphoneLink(private val context: Context) {
                 nowPlaying = NowPlayingReducer.apply(nowPlaying, update, System.currentTimeMillis())
                 Glance.update { it.copy(nowPlaying = nowPlaying) }
             }
+            BATTERY_LEVEL -> value.firstOrNull()?.let { b -> Glance.update { it.copy(iphoneBattery = b.toInt() and 0xFF) } }
             Ams.REMOTE_COMMAND -> supportedCommands = AmsCommand.parseSupported(value)
         }
     }
@@ -533,6 +560,9 @@ class IphoneLink(private val context: Context) {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun readCharacteristic(g: BluetoothGatt, ch: BluetoothGattCharacteristic): Boolean = g.readCharacteristic(ch)
+
     @Suppress("DEPRECATION")
     private fun writeDescriptor(g: BluetoothGatt, d: BluetoothGattDescriptor, value: ByteArray): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -609,6 +639,8 @@ class IphoneLink(private val context: Context) {
         val SPEEDO_SERVICE: UUID = UUID.fromString("5bd0a000-6e2f-4c1b-9f1e-53504545444f")
         val SPEEDO_INFO: UUID = UUID.fromString("5bd0a001-6e2f-4c1b-9f1e-53504545444f")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        val BATTERY_SERVICE: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+        val BATTERY_LEVEL: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
         private const val GATT_INSUFFICIENT_AUTHENTICATION = 5
         private const val GATT_INSUFFICIENT_ENCRYPTION = 15
         private const val GATT_AUTH_FAIL = 137

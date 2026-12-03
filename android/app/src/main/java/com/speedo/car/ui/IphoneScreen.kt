@@ -1,20 +1,29 @@
 package com.speedo.car.ui
 
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -24,123 +33,359 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.speedo.car.Controls
 import com.speedo.car.Glance
 import com.speedo.car.GlanceState
 import com.speedo.car.Launcher
+import com.speedo.car.LinkPhase
+import com.speedo.car.Prefs
 import com.speedo.car.SpeedoPermissions
+import com.speedo.car.dest.DestinationIntake
 import com.speedo.car.dest.DestinationServer
 import com.speedo.car.link.LinkService
+import com.speedo.core.AncsCategory
+import com.speedo.core.PhoneNotification
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** The iPhone link: a QR code to send places, the link status, notifications, setup and the log. */
+/** iPhone choices from Settings → iPhone; kept every drive. */
+object IphoneSetup {
+    val messageModes = listOf("Tap to play", "Read aloud")
+    val knownApps = listOf("Phone", "WhatsApp", "Messages", "Calendar", "Mail", "Telegram", "Slack", "Teams", "Gmail")
+
+    var callsOnHome by mutableStateOf(true)
+    var messageMode by mutableStateOf("Tap to play")
+    /** Apps whose notifications appear in the car; empty means every app. */
+    var apps by mutableStateOf(setOf("Phone", "WhatsApp", "Messages", "Calendar"))
+    var quietDrive by mutableStateOf(false)
+    var batteryWarn by mutableStateOf(20)
+
+    /** Conversations muted for this drive (app + sender). */
+    var mutedForDrive by mutableStateOf(setOf<String>())
+
+    fun load(c: Context) {
+        callsOnHome = Prefs.bool(c, "iphone_calls_home", true)
+        messageMode = Prefs.str(c, "iphone_messages", "Tap to play").takeIf { it in messageModes } ?: "Tap to play"
+        apps = Prefs.str(c, "iphone_apps", "Phone,WhatsApp,Messages,Calendar").split(',').filter { it.isNotBlank() }.toSet()
+        quietDrive = Prefs.bool(c, "iphone_quiet", false)
+        batteryWarn = Prefs.int(c, "iphone_battery_warn", 20)
+    }
+
+    fun save(c: Context) {
+        Prefs.setBool(c, "iphone_calls_home", callsOnHome)
+        Prefs.setStr(c, "iphone_messages", messageMode)
+        Prefs.setStr(c, "iphone_apps", apps.joinToString(","))
+        Prefs.setBool(c, "iphone_quiet", quietDrive)
+        Prefs.setInt(c, "iphone_battery_warn", batteryWarn)
+    }
+
+    fun reset() {
+        callsOnHome = true; messageMode = "Tap to play"; apps = setOf("Phone", "WhatsApp", "Messages", "Calendar"); quietDrive = false; batteryWarn = 20
+    }
+
+    fun sender(n: PhoneNotification) = n.appId + "|" + n.title
+
+    /** Whether a notification should reach the car screen at all. */
+    fun allowed(n: PhoneNotification): Boolean {
+        val call = n.category == AncsCategory.INCOMING_CALL || n.category == AncsCategory.MISSED_CALL
+        if (quietDrive && !call) return false
+        if (sender(n) in mutedForDrive) return false
+        return apps.isEmpty() || n.appName in apps || (call && "Phone" in apps)
+    }
+}
+
+/**
+ * The iPhone tab: what the link gives (calls and messages, music, internet) on the left, and
+ * this drive's messages on the right. Text stays hidden while moving; replies stay on the iPhone.
+ */
 @Composable
 fun IphoneScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
     val context = LocalContext.current
-    var tab by remember { mutableStateOf("notifications") }
-    val log by Glance.log.collectAsState()
-    Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Scan to send places.
-        Panel(Modifier.weight(1.1f).fillMaxHeight(), padding = 16.dp) {
-            Label("Send places from the iPhone")
-            val address = state.network.address
-            if (address != null) {
-                val url = "http://$address:${DestinationServer.PORT}"
-                Row(Modifier.weight(1f).padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QrCode(url, Modifier.width(210.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Scan with the iPhone camera", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                        Text("It opens the Send to Speedo page. Type a place, tap the right match, and the route starts here.", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-                        Text("Tip: Share → Add to Home Screen on the iPhone keeps it one tap away.", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-                Text(url, color = Palette.muted, fontSize = 13.sp)
-            } else {
-                Spacer(Modifier.height(10.dp))
-                Text("Join the iPhone's hotspot (or the same Wi-Fi as the iPhone) and a QR code appears here.", color = Palette.text, fontSize = 17.sp)
-                Spacer(Modifier.height(10.dp))
-                BigButton("Wi-Fi settings") { Launcher.openWifiSettings(context) }
-            }
-        }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Panel(Modifier.fillMaxWidth(), padding = 14.dp) {
-                val n = state.network
-                StatusLine(linkColor(state.link), "Bluetooth: " + state.link.phase.name.lowercase().replaceFirstChar { it.uppercase() })
-                Text(
-                    "Calls and notifications: " + (if (state.link.ancs) "yes" else "no") + "    Music: " + (if (state.link.ams) "yes" else "no"),
-                    color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(start = 20.dp, top = 2.dp),
-                )
-                Spacer(Modifier.height(8.dp))
-                StatusLine(
-                    if (n.internet) Palette.good else if (n.wifi) Palette.warn else Palette.bad,
-                    when {
-                        n.onIphoneHotspot -> "Wi-Fi: iPhone hotspot" + if (n.internet) ", internet OK" else ", no internet yet"
-                        n.wifi -> "Wi-Fi: connected" + if (n.internet) ", internet OK" else ""
-                        else -> "Wi-Fi: not connected"
-                    },
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
-                    if (!SpeedoPermissions.hasBluetooth(context) || !SpeedoPermissions.hasLocation(context)) {
-                        BigButton("Permissions", Palette.accent, Palette.onAccent, onClick = onRequestPermissions)
-                    }
-                    BigButton("Restart link") { LinkService.refresh(context) }
-                    BigButton("Bluetooth") { Launcher.openBluetoothSettings(context) }
+    var page by remember { mutableStateOf("drive") }
+    var hideNet by remember { mutableStateOf(false) }
+    val linked = state.link.phase == LinkPhase.CONNECTED
+    val moving = (state.vehicle.speedKmh ?: 0.0) > 5
+    Row(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                SvgIcon(Icon.PHONE_OUTLINE, Palette.text, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(state.link.iphoneName ?: "Your iPhone", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                state.iphoneBattery?.let { b ->
+                    val low = b <= IphoneSetup.batteryWarn
+                    Text(if (low) "$b% · charge soon" else "$b%", color = if (low) Palette.warn else Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((key, name) in listOf("notifications" to "Alerts", "setup" to "Setup", "log" to "Log")) {
-                    BigButton(name, if (tab == key) Palette.accent else Palette.panel2, if (tab == key) Palette.onAccent else Palette.text, Modifier.weight(1f)) { tab = key }
-                }
-            }
-            Panel(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    tab == "log" -> LazyColumn { items(log) { Text(it, color = Palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace) } }
-                    tab == "setup" -> Column(Modifier.verticalScroll(rememberScrollState())) {
-                        Steps(
-                            "iPhone: Settings → Personal Hotspot → turn on Allow Others to Join.",
-                            "This phone: join the iPhone's hotspot in Wi-Fi settings.",
-                            "iPhone: Settings → Bluetooth. Under Other Devices, tap this phone's name.",
-                            "Tap Pair on both phones, then Allow when the iPhone asks to share notifications.",
-                            "Scan the QR code to send places. Open its Setup link for Siri and the share button.",
-                        )
-                    }
-                    state.notifications.isEmpty() -> Text("Nothing yet. New iPhone notifications appear here and as a banner.", color = Palette.muted, fontSize = 15.sp)
-                    else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(state.notifications, key = { it.uid }) { n ->
-                            Column {
-                                Text(n.appName + (if (n.subtitle.isNotBlank()) " · ${n.subtitle}" else ""), color = Palette.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                if (n.title.isNotBlank()) Text(n.title, color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (n.message.isNotBlank()) Text(n.message, color = Palette.muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                HorizontalDivider(color = Palette.line, modifier = Modifier.padding(top = 8.dp))
+            val n = state.network
+            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                LinkRow("Calls and messages", "Bluetooth", Icon.BUBBLE, state.link.ancs)
+                LinkRow("Music controls", "Bluetooth", Icon.NOTE, state.link.ams)
+                if (!n.internet && !hideNet) {
+                    NoInternetCard(context, { hideNet = true }, Modifier.fillMaxWidth().weight(1f))
+                } else {
+                    LinkRow("Internet for maps", if (n.onIphoneHotspot) "iPhone hotspot" else if (n.wifi) "Wi-Fi" else "Not connected", Icon.WIFI, n.internet)
+                    val sent = state.destination?.takeIf { state.destinationNote?.contains("iPhone") == true }
+                    if (sent != null) {
+                        Text("SENT FROM IPHONE", color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sent.label(), color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(state.destinationNote ?: "", color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (state.nav == null) {
+                                Text(
+                                    "Go", color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.panel2).clickable { DestinationIntake.start(sent, "Places") }.padding(horizontal = 14.dp, vertical = 10.dp),
+                                )
                             }
                         }
                     }
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SmallButton(if (page == "setup") "This drive" else "Set up and QR", Modifier.weight(1f)) { page = if (page == "setup") "drive" else "setup" }
+                        SmallButton(if (page == "log") "This drive" else "Link log", Modifier.weight(1f)) { page = if (page == "log") "drive" else "log" }
+                    }
                 }
+            }
+            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+        }
+        Column(
+            Modifier.weight(1f).fillMaxHeight().padding(8.dp).clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when {
+                page == "setup" || (!linked && state.notifications.isEmpty() && page != "log") -> SetupPage(state, onRequestPermissions)
+                page == "log" -> LogPage()
+                else -> DrivePage(state, moving)
             }
         }
     }
 }
 
 @Composable
-private fun StatusLine(color: androidx.compose.ui.graphics.Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        StatusDot(color, 12.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(text, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+private fun SmallButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Text(
+    text, color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+    modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Palette.panel).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+)
+
+@Composable
+private fun LinkRow(title: String, via: String, icon: String, on: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(Palette.panel).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Palette.panel2), contentAlignment = Alignment.Center) { SvgIcon(icon, Palette.text, 16.dp) }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(via, color = Palette.muted, fontSize = 12.sp, maxLines = 1)
+        }
+        StatusDot(if (on) Palette.good else Palette.bad, 8.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(if (on) "On" else "Off", color = if (on) Palette.good else Palette.bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-private fun Steps(vararg steps: String) {
-    steps.forEachIndexed { i, s ->
-        Row(Modifier.padding(top = 6.dp)) {
-            Text("${i + 1}.", color = Palette.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(24.dp))
-            Text(s, color = Palette.text, fontSize = 15.sp)
+private fun NoInternetCard(context: Context, onLater: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp)).background(Palette.warn.copy(alpha = 0.12f)).border(2.dp, Palette.warn, RoundedCornerShape(18.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SvgIcon(Icon.WIFI_OFF, Palette.warn, 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("No internet for maps", color = Palette.warn, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            "Your iPhone hotspot is off or not joined. Saved maps and the speedo still work. On your iPhone, open Settings, then Personal Hotspot.",
+            color = Palette.text, fontSize = 13.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Wi-Fi settings", color = Palette.bg, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Palette.text).clickable { Launcher.openWifiSettings(context) }.padding(vertical = 12.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Text(
+                "Not now", color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier.clip(RoundedCornerShape(14.dp)).border(1.dp, Palette.line, RoundedCornerShape(14.dp)).clickable(onClick = onLater).padding(horizontal = 16.dp, vertical = 12.dp),
+            )
         }
     }
+}
+
+/** This drive's notifications, one row per sender. */
+@Composable
+private fun ColumnScope.DrivePage(state: GlanceState, moving: Boolean) {
+    val context = LocalContext.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("This drive", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        if (moving) {
+            Text("Message text hidden while moving", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        } else {
+            Text(
+                "Parked · full text shown", color = Palette.good, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Palette.good.copy(alpha = 0.15f)).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.weight(1f))
+        }
+        val quiet = IphoneSetup.quietDrive
+        Row(
+            Modifier.height(40.dp).clip(RoundedCornerShape(12.dp)).background(if (quiet) Palette.accent else Color.Transparent)
+                .border(1.dp, if (quiet) Palette.accent else Palette.line, RoundedCornerShape(12.dp))
+                .clickable { IphoneSetup.quietDrive = !quiet; IphoneSetup.save(context) }.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SvgIcon(Icon.BELL_OFF, if (quiet) Palette.onAccent else Palette.text, 16.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Quiet drive", color = if (quiet) Palette.onAccent else Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+    val groups = state.notifications.filter { !it.preExisting && IphoneSetup.allowed(it) }.groupBy { IphoneSetup.sender(it) }.values.toList()
+    if (groups.isEmpty()) {
+        Text(
+            if (IphoneSetup.quietDrive) "Quiet drive is on: only calls come through." else "Nothing yet. New calls and messages from your iPhone show here and on Home.",
+            color = Palette.muted, fontSize = 14.sp,
+        )
+    }
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(groups, key = { it.first().uid }) { g -> MessageRow(g, moving) }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        SvgIcon(Icon.INFO, Palette.muted, 14.dp)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "Calls ring on your iPhone and play through its speaker or earbuds. Replies are sent from your iPhone; Speedo can read messages aloud but can't type back.",
+            color = Palette.muted, fontSize = 12.sp,
+        )
+    }
+}
+
+@Composable
+private fun MessageRow(group: List<PhoneNotification>, moving: Boolean) {
+    val n = group.first()
+    val call = n.category == AncsCategory.MISSED_CALL || n.category == AncsCategory.INCOMING_CALL
+    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(n.receivedAtMillis))
+    val (badge, badgeColor) = when {
+        call -> Icon.PHONE_FILL to Color(0xFFE53935)
+        n.category == AncsCategory.SCHEDULE -> Icon.CALENDAR to Color(0xFF4DA3FF)
+        else -> Icon.BUBBLE to Color(0xFF25D366)
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.bg.copy(alpha = 0.5f)).border(1.dp, Palette.line, RoundedCornerShape(16.dp)).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Palette.panel2), contentAlignment = Alignment.Center) {
+                Text(n.title.ifBlank { n.appName }.take(1).uppercase(), color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(18.dp).clip(RoundedCornerShape(5.dp)).background(badgeColor),
+                contentAlignment = Alignment.Center,
+            ) { SvgIcon(badge, Color.White, 11.dp, fill = call) }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(n.title.ifBlank { n.appName }, color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val what = when {
+                call -> "Missed call"
+                group.size > 1 -> "${group.size} messages"
+                else -> null
+            }
+            Text(listOfNotNull(n.appName.takeIf { !call }, what, time).joinToString(" · "), color = Palette.muted, fontSize = 12.sp, maxLines = 1)
+            if (!moving && !call && n.message.isNotBlank()) {
+                Text(group.reversed().joinToString("\n") { it.message }, color = Palette.text, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        when {
+            call -> Text("Call back from iPhone", color = Palette.muted, fontSize = 13.sp)
+            n.category == AncsCategory.SCHEDULE || n.canNegative && n.category != AncsCategory.SOCIAL -> RowButton("Dismiss") { Controls.dismissNotification(n.uid) }
+            else -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                RowButton("Play", Icon.PLAY_FILL) { Controls.readAloud(n) }
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Palette.panel2)
+                        .clickable { IphoneSetup.mutedForDrive = IphoneSetup.mutedForDrive + IphoneSetup.sender(n) },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon(Icon.SPEAKER_OFF, Palette.text, 18.dp) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RowButton(text: String, icon: String? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(Palette.panel2).clickable(onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        icon?.let { SvgIcon(it, Palette.text, 12.dp, fill = true); Spacer(Modifier.width(6.dp)) }
+        Text(text, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Pairing steps and the QR code that opens the Send to Speedo page on the iPhone. */
+@Composable
+private fun ColumnScope.SetupPage(state: GlanceState, onRequestPermissions: () -> Unit) {
+    val context = LocalContext.current
+    Text("Link your iPhone", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    Text(state.link.detail, color = linkColor(state.link), fontSize = 13.sp, maxLines = 2)
+    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            listOf(
+                "iPhone: Settings → Personal Hotspot → turn on Allow Others to Join.",
+                "This phone: join the iPhone's hotspot in Wi-Fi settings.",
+                "iPhone: Settings → Bluetooth. Under Other Devices, tap this phone's name.",
+                "Tap Pair on both phones, then Allow when the iPhone asks to share notifications.",
+                "Scan the code to send places. Its Setup link adds Siri and the share button.",
+            ).forEachIndexed { i, s ->
+                Row(Modifier.padding(top = 6.dp)) {
+                    Text("${i + 1}.", color = Palette.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(22.dp))
+                    Text(s, color = Palette.text, fontSize = 14.sp)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 10.dp)) {
+                if (!SpeedoPermissions.hasBluetooth(context) || !SpeedoPermissions.hasLocation(context)) SmallButton("Permissions", onClick = onRequestPermissions)
+                SmallButton("Restart link") { LinkService.refresh(context) }
+                SmallButton("Bluetooth") { Launcher.openBluetoothSettings(context) }
+                SmallButton("Wi-Fi") { Launcher.openWifiSettings(context) }
+            }
+        }
+        val address = state.network.address
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (address != null) {
+                val url = "http://$address:${DestinationServer.PORT}"
+                QrCode(url, Modifier.width(170.dp))
+                Text("Scan with the iPhone camera", color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                Text(url, color = Palette.muted, fontSize = 11.sp)
+            } else {
+                Text("Join the iPhone's hotspot and a QR code appears here.", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.width(170.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.LogPage() {
+    val log by Glance.log.collectAsState()
+    Text("Link log", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    LazyColumn(Modifier.fillMaxWidth().weight(1f)) { items(log) { Text(it, color = Palette.muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace) } }
 }

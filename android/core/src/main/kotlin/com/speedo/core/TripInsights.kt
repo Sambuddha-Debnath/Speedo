@@ -183,3 +183,62 @@ object TripInsights {
     @Suppress("unused")
     private fun absDiff(a: Double, b: Double) = abs(a - b)
 }
+
+/** Where a drive started or ended. */
+data class Stop(val at: LatLon, val timeMillis: Long, val ended: Boolean)
+
+/** A spot you keep driving to or from that isn't saved yet. */
+data class FoundPlace(val at: LatLon, val visits: Int, val started: Int, val ended: Int, val lastMillis: Long, val hours: List<Int>) {
+    /** "evenings", "mornings"… from the usual hour of the visits. */
+    val partOfDay: String get() {
+        val h = hours.sorted().getOrElse(hours.size / 2) { 12 }
+        return when (h) {
+            in 5..11 -> "mornings"
+            in 12..16 -> "afternoons"
+            in 17..20 -> "evenings"
+            else -> "nights"
+        }
+    }
+}
+
+/** Finds the places in your drives worth naming, and what you usually do next. */
+object PlaceFinder {
+    private fun metres(a: LatLon, b: LatLon): Double {
+        val kx = cos(a.lat * PI / 180) * 111_320.0
+        val dx = (b.lon - a.lon) * kx
+        val dy = (b.lat - a.lat) * 110_540.0
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    /**
+     * Groups trip starts and ends within [radiusM] of each other. Spots near a saved place or one
+     * you dismissed are left out; the rest need [minVisits] visits.
+     */
+    fun find(stops: List<Stop>, known: List<LatLon>, minVisits: Int = 2, radiusM: Double = 250.0, hourOf: (Long) -> Int): List<FoundPlace> {
+        val clusters = ArrayList<MutableList<Stop>>()
+        val centres = ArrayList<LatLon>()
+        for (s in stops.sortedBy { it.timeMillis }) {
+            val i = centres.indexOfFirst { metres(it, s.at) <= radiusM }
+            if (i >= 0) {
+                clusters[i] += s
+                val c = clusters[i]
+                centres[i] = LatLon(c.sumOf { it.at.lat } / c.size, c.sumOf { it.at.lon } / c.size)
+            } else {
+                clusters += mutableListOf(s)
+                centres += s.at
+            }
+        }
+        return clusters.indices
+            .filter { i -> clusters[i].size >= minVisits && known.none { metres(it, centres[i]) <= radiusM * 1.6 } }
+            .map { i ->
+                val c = clusters[i]
+                FoundPlace(centres[i], c.size, c.count { !it.ended }, c.count { it.ended }, c.maxOf { it.timeMillis }, c.map { hourOf(it.timeMillis) })
+            }
+            .sortedByDescending { it.visits }
+    }
+
+    /** How many stops are within [radiusM] of [p]: how often you go there. */
+    fun visits(p: LatLon, stops: List<Stop>, radiusM: Double = 300.0): Int = stops.count { it.ended && metres(it.at, p) <= radiusM }
+
+    fun distanceKm(a: LatLon, b: LatLon): Double = metres(a, b) / 1000
+}
