@@ -59,22 +59,21 @@ private val DASH = 340.dp
 @Composable
 fun HomeScreen(state: GlanceState) {
     val map = rememberMapHolder()
-    var fullMap by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
-    val toggleFull: () -> Unit = { if (HomeSetup.doubleTapMap) fullMap = !fullMap }
+    val toggleFull: () -> Unit = { if (HomeSetup.doubleTapMap) Ui.fullMap = !Ui.fullMap }
     LaunchedEffect(HomeSetup.doubleTapMap) { map.onDoubleTap(if (HomeSetup.doubleTapMap) toggleFull else null) }
     LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
 
     Row(Modifier.fillMaxSize()) {
-        if (!fullMap) Dash(state, Modifier.width(DASH).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), toggleFull)
+        if (!Ui.fullMap) Dash(state, Modifier.width(DASH).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), toggleFull)
         Box(
-            Modifier.weight(1f).fillMaxHeight().padding(if (fullMap) 0.dp else 8.dp)
-                .clip(RoundedCornerShape(if (fullMap) 0.dp else 18.dp)),
+            Modifier.weight(1f).fillMaxHeight().padding(if (Ui.fullMap) 0.dp else 8.dp)
+                .clip(RoundedCornerShape(if (Ui.fullMap) 0.dp else 18.dp)),
         ) {
             val nav = state.nav
             MapPanel(map, state.destination, Modifier.fillMaxSize(), route = nav?.route?.geometry, guiding = nav != null, night = state.night)
             Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fullMap) MapPill("Back", Icon.CHEVRON_LEFT, { fullMap = false })
+                if (Ui.fullMap) MapPill("Back", Icon.CHEVRON_LEFT, { Ui.fullMap = false })
                 if (nav == null) {
                     val d = state.destination
                     if (d == null) MapPill("Where to?", Icon.SEARCH, { Ui.openSearch() }) else DestinationPill(d)
@@ -87,7 +86,7 @@ fun HomeScreen(state: GlanceState) {
                     toast = Controls.saveHere()?.let { "Saved: ${it.label()}" } ?: "No GPS fix yet"
                 })
             }
-            if (fullMap) FullMapSpeed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
+            if (Ui.fullMap) FullMapSpeed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
             toast?.let {
                 Text(
                     it, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,

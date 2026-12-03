@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * Places shared or opened from other apps on the Realme (Google Maps "Share" or a maps link),
-     * plus extras used by the emulator tests: screen, demo, search, style, night, message, call.
+     * plus extras used by the emulator tests: screen, demo, search, style, night, message, call, home (edit,full,tiles2,circle,top,menu…).
      */
     private fun handle(intent: Intent?) {
         intent ?: return
@@ -83,6 +83,22 @@ class MainActivity : ComponentActivity() {
         when (intent.getStringExtra("demo")) {
             "drive" -> Demo.start(intent.getIntExtra("fast", 4))
             "stop" -> Demo.stop()
+        }
+        intent.getStringExtra("home")?.split(',')?.forEach { opt ->
+            when (opt.trim()) {
+                "edit" -> com.speedo.car.ui.HomeSetup.editing = true
+                "done" -> com.speedo.car.ui.HomeSetup.editing = false
+                "full" -> Ui.fullMap = true
+                "dash" -> Ui.fullMap = false
+                "tiles2" -> com.speedo.car.ui.HomeSetup.fourTiles = false
+                "tiles4" -> com.speedo.car.ui.HomeSetup.fourTiles = true
+                "circle" -> com.speedo.car.ui.HomeSetup.circleSpeed = true
+                "square" -> com.speedo.car.ui.HomeSetup.circleSpeed = false
+                "top" -> com.speedo.car.ui.HomeSetup.ribbonTop = true
+                "bottom" -> com.speedo.car.ui.HomeSetup.ribbonTop = false
+                "menu" -> Ui.menuOpen = true
+                "nomenu" -> Ui.menuOpen = false
+            }
         }
         when (intent.getStringExtra("show")) {
             "message" -> Demo.message()

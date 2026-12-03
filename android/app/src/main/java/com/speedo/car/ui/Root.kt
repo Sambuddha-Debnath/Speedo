@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +50,9 @@ object Ui {
 
     /** The tab menu stays hidden behind the arrow on the left edge until asked for. */
     var menuOpen by mutableStateOf(false)
+
+    /** Home's map fills the screen (double-tap); Back returns the dash. */
+    var fullMap by mutableStateOf(false)
 
     fun openSearch(query: String = "") {
         searchQuery = query

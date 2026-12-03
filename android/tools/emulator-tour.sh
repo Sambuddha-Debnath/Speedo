@@ -35,6 +35,17 @@ log "First start (night, style C)"
 open --es style C --es night night --es screen home
 shot 01-home-night 20
 
+log "Home layouts"
+open --es screen home --es home menu
+shot 01b-home-menu-open 4
+open --es home nomenu,edit
+shot 01c-home-edit 4
+open --es home done,tiles2,circle,top --es night day
+shot 01d-home-2tiles-circle-ribbontop-day 8
+open --es home tiles4,square,bottom,full --es night night
+shot 01e-home-full-map 6
+open --es home dash
+
 open --es screen location
 shot 02-location-parked 5
 open --es screen iphone
@@ -71,6 +82,9 @@ open --es screen obd
 shot 10-drive-obd 6
 open --es screen location
 shot 11-drive-location 6
+open --es home full --es screen home
+shot 09b-drive-full-map 4
+open --es home dash
 open --es show message --es screen home
 shot 12-iphone-message-banner 1
 open --es show call
