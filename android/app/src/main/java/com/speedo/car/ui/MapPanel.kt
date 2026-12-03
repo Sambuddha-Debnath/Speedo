@@ -96,6 +96,7 @@ class MapHolder(context: Context) {
 
     fun destroy() {
         if (destroyed) return
+        destroyed = true
         onStop()
         view.onDestroy()
         destroyed = true
@@ -214,6 +215,7 @@ class MapHolder(context: Context) {
     /** Other routes on offer, drawn grey under the chosen one. */
     fun showAlternatives(lines: List<List<LatLon>>?) {
         alts = lines
+        if (destroyed) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(ALT_SOURCE) ?: return
         val features = lines.orEmpty().filter { it.size >= 2 }.map { pts -> Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })) }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -295,7 +297,8 @@ class MapHolder(context: Context) {
      * and a dotted line leads from a car park to the start of the route.
      */
     fun showFix(fix: com.speedo.car.GpsFix) {
-        if (!locationOn) return
+        // Never touch the GL map after it was stopped or destroyed (the emulator tour crashed in the renderer).
+        if (!locationOn || destroyed || !started) return
         val progress = Glance.state.value.nav?.progress
         val snapped = if (navigating) progress?.snapped else null
         val l = android.location.Location("speedo").apply {
@@ -377,6 +380,7 @@ class MapHolder(context: Context) {
     }
 
     private fun drawLine(sourceId: String, points: List<LatLon>?) {
+        if (destroyed) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(sourceId) ?: return
         if (points == null || points.size < 2) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
