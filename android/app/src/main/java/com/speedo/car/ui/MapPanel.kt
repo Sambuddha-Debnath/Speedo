@@ -275,8 +275,8 @@ class MapHolder(context: Context) {
         runCatching {
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(16.6).tilt(55.0)
-                        .bearing(p?.routeBearing ?: fix.bearing?.toDouble() ?: 0.0).padding(0.0, view.height * 0.45, 0.0, 0.0).build(),
+                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(16.6).tilt(GUIDE_TILT)
+                        .bearing(p?.routeBearing ?: fix.bearing?.toDouble() ?: 0.0).padding(0.0, view.height * GUIDE_PAD, 0.0, 0.0).build(),
                 ),
                 800,
             )
@@ -361,8 +361,8 @@ class MapHolder(context: Context) {
         runCatching {
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(lastZoom).tilt(55.0).bearing(bearing)
-                        .padding(0.0, view.height * 0.45, 0.0, 0.0).build(),
+                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(lastZoom).tilt(GUIDE_TILT).bearing(bearing)
+                        .padding(0.0, view.height * GUIDE_PAD, 0.0, 0.0).build(),
                 ),
                 900,
             )
@@ -450,6 +450,9 @@ class MapHolder(context: Context) {
         private const val ROUTE_CASING = "speedo-route-casing"
         private const val TRACK_LAYER = "speedo-track-line"
         private const val JOIN_SOURCE = "speedo-join"
+        /** 45° tilt with the car about a third up the map: steeper views drew so far to the horizon that the emulator's map renderer crashed. */
+        private const val GUIDE_TILT = 45.0
+        private const val GUIDE_PAD = 0.3
         private const val ALT_SOURCE = "speedo-alts"
         private const val TRAFFIC_FLOW = "speedo-traffic-flow"
         private const val TRAFFIC_INCIDENTS = "speedo-traffic-incidents"
