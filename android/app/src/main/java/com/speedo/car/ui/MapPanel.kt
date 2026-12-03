@@ -257,7 +257,7 @@ class MapHolder(context: Context) {
             latitude = snapped?.lat ?: fix.lat
             longitude = snapped?.lon ?: fix.lon
             time = fix.timeMillis
-            ((if (snapped != null) progress.routeBearing?.toFloat() else null) ?: fix.bearing)?.let { bearing = it }
+            ((if (snapped != null) progress?.routeBearing?.toFloat() else null) ?: fix.bearing)?.let { bearing = it }
             fix.speedKmh?.let { speed = it / 3.6f }
             fix.accuracy?.let { accuracy = it }
             fix.altitude?.let { altitude = it }
