@@ -141,25 +141,25 @@ fun TurnCard(nav: NavState, modifier: Modifier = Modifier, compact: Boolean = fa
     val p = nav.progress
     val step = if (route != null && p != null) route.steps.getOrNull(p.nextStep) else route?.steps?.getOrNull(1)
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).background(Palette.accent).padding(if (compact) 10.dp else 14.dp),
+        modifier.clip(RoundedCornerShape(20.dp)).background(Palette.panel).padding(if (compact) 10.dp else 14.dp),
     ) {
         if (step == null || nav.phase != NavPhase.GUIDING && nav.phase != NavPhase.ARRIVED && nav.phase != NavPhase.REROUTING) {
-            Label(nav.destination.label(), Palette.onAccent)
-            Text(nav.message ?: "Finding a route…", color = Palette.onAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Label(nav.destination.label(), Palette.accent)
+            Text(nav.message ?: "Finding a route…", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             return@Column
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ManeuverArrow(if (nav.phase == NavPhase.ARRIVED) ManeuverKind.ARRIVE else step.kind, Palette.onAccent, if (compact) 52.dp else 72.dp)
+            ManeuverArrow(if (nav.phase == NavPhase.ARRIVED) ManeuverKind.ARRIVE else step.kind, Palette.accent, if (compact) 52.dp else 72.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 val dist = p?.distanceToNextM ?: step.distanceM
                 Text(
                     if (nav.phase == NavPhase.ARRIVED) "Arrived" else Instructions.shortDistance(dist),
-                    color = Palette.onAccent, fontSize = if (compact) 30.sp else 40.sp, fontWeight = FontWeight.Bold,
+                    color = Palette.text, fontSize = if (compact) 30.sp else 40.sp, fontWeight = FontWeight.Bold,
                 )
                 Text(
                     if (nav.phase == NavPhase.REROUTING) "Rerouting…" else step.instruction,
-                    color = Palette.onAccent, fontSize = if (compact) 16.sp else 20.sp, fontWeight = FontWeight.SemiBold,
+                    color = Palette.text, fontSize = if (compact) 16.sp else 20.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -172,9 +172,9 @@ fun TurnCard(nav: NavState, modifier: Modifier = Modifier, compact: Boolean = fa
         val then = if (route != null && p != null) route.steps.getOrNull(p.nextStep + 1) else null
         if (!compact && then != null && step.distanceM < 400) {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Then", color = Palette.onAccent, fontSize = 15.sp)
+                Text("Then", color = Palette.text, fontSize = 15.sp)
                 Spacer(Modifier.width(6.dp))
-                ManeuverArrow(then.kind, Palette.onAccent, 22.dp)
+                ManeuverArrow(then.kind, Palette.accent, 22.dp)
             }
         }
     }

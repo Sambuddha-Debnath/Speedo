@@ -2,6 +2,8 @@ package com.speedo.car.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.GestureDetector
+import android.view.MotionEvent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +41,7 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
 /** One MapLibre map with its lifecycle: the car, the destination pin, the route and a replayed track. */
+@SuppressLint("ClickableViewAccessibility")
 class MapHolder(context: Context) {
     val view: MapView = MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true))
     private var map: MapLibreMap? = null
@@ -52,17 +55,36 @@ class MapHolder(context: Context) {
     private var resumed = false
     private var destroyed = false
     private var locationOn = false
+    private var doubleTap: (() -> Unit)? = null
+    private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDoubleTap(e: MotionEvent): Boolean {
+            val f = doubleTap ?: return false
+            f()
+            return true
+        }
+    })
 
     init {
         view.onCreate(null)
+        view.setOnTouchListener { _, e ->
+            taps.onTouchEvent(e)
+            false
+        }
         view.getMapAsync { m ->
             map = m
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isCompassEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
+            m.uiSettings.isDoubleTapGesturesEnabled = doubleTap == null
             m.cameraPosition = CameraPosition.Builder().target(LatLng(12.9716, 77.5946)).zoom(12.0).build()
             applyStyle(Glance.state.value.night)
         }
+    }
+
+    /** A double tap runs [f] instead of zooming in; null restores double-tap zoom. */
+    fun onDoubleTap(f: (() -> Unit)?) {
+        doubleTap = f
+        map?.uiSettings?.isDoubleTapGesturesEnabled = f == null
     }
 
     fun onStart() { if (!started && !destroyed) { view.onStart(); started = true } }

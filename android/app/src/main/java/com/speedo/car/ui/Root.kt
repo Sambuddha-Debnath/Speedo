@@ -47,6 +47,9 @@ object Ui {
     var searchOpen by mutableStateOf(false)
     var searchQuery by mutableStateOf("")
 
+    /** The tab menu stays hidden behind the arrow on the left edge until asked for. */
+    var menuOpen by mutableStateOf(false)
+
     fun openSearch(query: String = "") {
         searchQuery = query
         searchOpen = true
@@ -56,8 +59,9 @@ object Ui {
 @Composable
 fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
     val state by Glance.state.collectAsState()
-    Row(Modifier.fillMaxSize().background(Palette.bg)) {
-        Rail(Ui.screen, linkColor(state.link), state.demo) { Ui.screen = it; Ui.searchOpen = false }
+    Box(Modifier.fillMaxSize().background(Palette.bg)) {
+    Row(Modifier.fillMaxSize()) {
+        MenuTab(linkColor(state.link)) { Ui.menuOpen = true }
         Box(Modifier.weight(1f).fillMaxHeight()) {
             Crossfade(Ui.screen, label = "screen") { screen ->
                 when (screen) {
@@ -75,7 +79,9 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
             }
             val call = state.call
             val banner = state.banner
-            if (call != null) {
+            if (Ui.screen == Screen.HOME) {
+                // Home shows calls and messages in its dash, never over the map.
+            } else if (call != null) {
                 CallBanner(call, Modifier.align(Alignment.TopCenter).padding(12.dp))
             } else if (banner != null) {
                 NotificationBanner(banner, Modifier.align(Alignment.TopCenter).padding(12.dp))
@@ -89,16 +95,39 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
             }
         }
     }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = Ui.menuOpen,
+        enter = fadeIn() + androidx.compose.animation.slideInHorizontally { -it },
+        exit = fadeOut() + androidx.compose.animation.slideOutHorizontally { -it },
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            Rail(Ui.screen, linkColor(state.link), state.demo) { Ui.screen = it; Ui.searchOpen = false; Ui.menuOpen = false }
+            Box(Modifier.weight(1f).fillMaxHeight().background(Color(0x66000000)).clickable { Ui.menuOpen = false })
+        }
+    }
+    }
 }
 
 /** Battery temperature at which Speedo warns and dims. */
 const val HOT_C = 45f
 
+/** The arrow tab on the left edge that opens the tab menu. */
+@Composable
+private fun MenuTab(linkDot: Color, onOpen: () -> Unit) {
+    Box(Modifier.width(28.dp).fillMaxHeight().clickable(onClick = onOpen), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.width(22.dp).height(64.dp).clip(RoundedCornerShape(topEnd = 14.dp, bottomEnd = 14.dp)).background(Palette.panel),
+            contentAlignment = Alignment.Center,
+        ) { SvgIcon(Icon.CHEVRON_RIGHT, Palette.muted, 16.dp, strokeWidth = 2.4f) }
+        Box(Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) { StatusDot(linkDot, 8.dp) }
+    }
+}
+
 @Composable
 private fun Rail(current: Screen, linkDot: Color, demo: Boolean, onSelect: (Screen) -> Unit) {
     val now = rememberNow(10_000)
     Column(
-        Modifier.width(100.dp).fillMaxHeight().background(Palette.bg).padding(vertical = 8.dp, horizontal = 8.dp),
+        Modifier.width(120.dp).fillMaxHeight().background(Palette.panel).padding(vertical = 8.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -111,7 +140,7 @@ private fun Rail(current: Screen, linkDot: Color, demo: Boolean, onSelect: (Scre
                     .fillMaxWidth()
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) Palette.panel2 else Palette.bg)
+                    .background(if (selected) Palette.panel2 else Palette.panel)
                     .clickable { onSelect(s) }
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -59,6 +59,16 @@ object Controls {
 
     fun toggleFavourite(d: Destination) = updatePlaces { it.toggleFavourite(d) }
 
+    /** Saves where the car is now as a favourite; null when there is no GPS fix yet. */
+    fun saveHere(): Destination? {
+        val st = Glance.state.value
+        val fix = st.gps ?: return null.also { Glance.log("Save spot ignored: no GPS fix yet") }
+        val time = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+        val d = Destination(fix.lat, fix.lon, st.roadName?.let { "Near $it" } ?: "Saved spot $time")
+        updatePlaces { if (it.isFavourite(d)) it else it.toggleFavourite(d) }
+        return d
+    }
+
     fun updatePlaces(change: (com.speedo.core.SavedPlaces) -> com.speedo.core.SavedPlaces) {
         Glance.update { it.copy(places = change(it.places)) }
         Prefs.savePlaces(app, Glance.state.value.places)

@@ -42,7 +42,7 @@ object RoadWatcher {
         val info = RoadRules.lookup(here, fix.bearing?.toDouble()?.takeIf { (fix.speedKmh ?: 0f) > 5 }, ways, cameras)
         if (info.cameraAheadM != null && lastCameraM == null) Glance.log("Speed camera ahead, ${info.cameraAheadM} m")
         lastCameraM = info.cameraAheadM
-        Glance.update { it.copy(speedLimitKmh = info.limitKmh, cameraAheadM = info.cameraAheadM) }
+        Glance.update { it.copy(speedLimitKmh = info.limitKmh, cameraAheadM = info.cameraAheadM, roadName = info.roadName) }
     }
 
     /** The main Overpass server is often busy; these public mirrors serve the same data. */
@@ -92,7 +92,7 @@ object RoadWatcher {
                 "way" -> {
                     val g = e.optJSONArray("geometry") ?: continue
                     val pts = (0 until g.length()).map { g.getJSONObject(it).let { p -> LatLon(p.getDouble("lat"), p.getDouble("lon")) } }
-                    w += RoadWay(e.getLong("id"), pts, RoadRules.parseMaxspeed(tags.optString("maxspeed").ifBlank { null }), tags.optString("highway").ifBlank { null })
+                    w += RoadWay(e.getLong("id"), pts, RoadRules.parseMaxspeed(tags.optString("maxspeed").ifBlank { null }), tags.optString("highway").ifBlank { null }, tags.optString("name").ifBlank { null })
                 }
                 "node" -> cams += SpeedCamera(LatLon(e.getDouble("lat"), e.getDouble("lon")), RoadRules.parseMaxspeed(tags.optString("maxspeed").ifBlank { null }))
             }

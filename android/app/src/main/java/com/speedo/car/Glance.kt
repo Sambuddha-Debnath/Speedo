@@ -64,10 +64,11 @@ data class GlanceState(
     val nav: NavState? = null,
     val places: SavedPlaces = SavedPlaces(),
     val night: Boolean = true,
-    val style: String = "C",
+    val style: String = "blue",
     val batteryTempC: Float? = null,
     val speedLimitKmh: Int? = null,
     val cameraAheadM: Int? = null,
+    val roadName: String? = null,
     val demo: Boolean = false,
 )
 

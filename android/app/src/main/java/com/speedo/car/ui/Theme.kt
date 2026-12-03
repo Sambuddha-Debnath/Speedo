@@ -25,45 +25,46 @@ data class Colors(
     val dark: Boolean,
 )
 
-/** The three UI options from the design canvas, each with a day and a night variant. */
+/**
+ * The final Speedo look from the design board: one calm palette for night and one for day, with
+ * the accent colour chosen in Settings → Display and units.
+ */
 object Styles {
-    val names = mapOf("A" to "Cockpit Mono", "B" to "Soft Panels", "C" to "Instrument")
+    /** Accent choices shown in Settings, in order. Old style keys A/B/C still map to one. */
+    val names = linkedMapOf("blue" to "Blue", "teal" to "Teal", "orange" to "Orange", "purple" to "Purple", "green" to "Green")
 
-    private val aNight = Colors(
-        bg = Color(0xFF0A0A0A), panel = Color(0xFF151515), panel2 = Color(0xFF232323), line = Color(0xFF333333),
-        text = Color(0xFFF5F5F5), muted = Color(0xFF9A9A9A), accent = Color(0xFFFF7A1A), onAccent = Color(0xFF111111),
-        good = Color(0xFF4CD07D), warn = Color(0xFFFFB020), bad = Color(0xFFFF4D4D), dark = true,
+    private val nightAccent = mapOf(
+        "blue" to Color(0xFF4DA3FF), "teal" to Color(0xFF2EC4B6), "orange" to Color(0xFFFF8A3D),
+        "purple" to Color(0xFFA78BFA), "green" to Color(0xFF3DDC84),
     )
-    private val aDay = Colors(
-        bg = Color(0xFFEDEDED), panel = Color(0xFFFFFFFF), panel2 = Color(0xFFE2E2E2), line = Color(0xFFCFCFCF),
-        text = Color(0xFF111111), muted = Color(0xFF5E5E5E), accent = Color(0xFFE85F00), onAccent = Color.White,
-        good = Color(0xFF14853F), warn = Color(0xFFB86E00), bad = Color(0xFFD32F2F), dark = false,
-    )
-    private val bNight = Colors(
-        bg = Color(0xFF0E1320), panel = Color(0xFF18203A), panel2 = Color(0xFF232D4D), line = Color(0xFF2E3A60),
-        text = Color(0xFFF1F4FF), muted = Color(0xFF9AA6C8), accent = Color(0xFF5B8CFF), onAccent = Color.White,
-        good = Color(0xFF45C98A), warn = Color(0xFFF5B84C), bad = Color(0xFFF05A6A), dark = true,
-    )
-    private val bDay = Colors(
-        bg = Color(0xFFEEF2FA), panel = Color(0xFFFFFFFF), panel2 = Color(0xFFE1E8F7), line = Color(0xFFC9D3EA),
-        text = Color(0xFF141B2E), muted = Color(0xFF5A6580), accent = Color(0xFF2F64E8), onAccent = Color.White,
-        good = Color(0xFF178A55), warn = Color(0xFFB7791F), bad = Color(0xFFD0384A), dark = false,
-    )
-    private val cNight = Colors(
-        bg = Color(0xFF0B1114), panel = Color(0xFF131C20), panel2 = Color(0xFF1C292F), line = Color(0xFF29393F),
-        text = Color(0xFFEAF6F4), muted = Color(0xFF8FA6A3), accent = Color(0xFF2EC4B6), onAccent = Color(0xFF06201D),
-        good = Color(0xFF3BC47A), warn = Color(0xFFF2B84B), bad = Color(0xFFE5484D), dark = true,
-    )
-    private val cDay = Colors(
-        bg = Color(0xFFEAF1F0), panel = Color(0xFFFFFFFF), panel2 = Color(0xFFDCE8E6), line = Color(0xFFC3D5D2),
-        text = Color(0xFF0F1D1C), muted = Color(0xFF52676A), accent = Color(0xFF0E8F84), onAccent = Color.White,
-        good = Color(0xFF15803D), warn = Color(0xFFB45309), bad = Color(0xFFC62828), dark = false,
+    private val dayAccent = mapOf(
+        "blue" to Color(0xFF0A66D8), "teal" to Color(0xFF0E8F84), "orange" to Color(0xFFE0621B),
+        "purple" to Color(0xFF7C4DDB), "green" to Color(0xFF15803D),
     )
 
-    fun of(style: String, night: Boolean): Colors = when (style) {
-        "A" -> if (night) aNight else aDay
-        "B" -> if (night) bNight else bDay
-        else -> if (night) cNight else cDay
+    fun key(style: String): String = when (style) {
+        "A" -> "orange"
+        "B" -> "blue"
+        "C" -> "teal"
+        in names -> style
+        else -> "blue"
+    }
+
+    fun of(style: String, night: Boolean): Colors {
+        val k = key(style)
+        return if (night) {
+            Colors(
+                bg = Color(0xFF111416), panel = Color(0xFF1E2428), panel2 = Color(0xFF2A3237), line = Color(0xFF2A3237),
+                text = Color(0xFFF2F4F5), muted = Color(0xFF9AA3A9), accent = nightAccent.getValue(k), onAccent = Color(0xFF0B1220),
+                good = Color(0xFF3DDC84), warn = Color(0xFFFFB020), bad = Color(0xFFE53935), dark = true,
+            )
+        } else {
+            Colors(
+                bg = Color(0xFFF3F5F6), panel = Color(0xFFFFFFFF), panel2 = Color(0xFFE1E6EA), line = Color(0xFFDDE2E5),
+                text = Color(0xFF0E1113), muted = Color(0xFF5A646B), accent = dayAccent.getValue(k), onAccent = Color.White,
+                good = Color(0xFF1B873F), warn = Color(0xFFB86E00), bad = Color(0xFFD32F2F), dark = false,
+            )
+        }
     }
 }
 
@@ -72,7 +73,7 @@ object Styles {
  * or day/night recolours every screen at once.
  */
 object Palette {
-    var colors by mutableStateOf(Styles.of("C", night = true))
+    var colors by mutableStateOf(Styles.of("blue", night = true))
 
     val bg get() = colors.bg
     val panel get() = colors.panel

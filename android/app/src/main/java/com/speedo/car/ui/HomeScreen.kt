@@ -3,12 +3,17 @@ package com.speedo.car.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,10 +23,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -30,71 +42,285 @@ import androidx.compose.ui.unit.sp
 import com.speedo.car.Controls
 import com.speedo.car.Glance
 import com.speedo.car.GlanceState
-import com.speedo.core.Destination
 import com.speedo.car.nav.NavState
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
+import com.speedo.core.Destination
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Screen 1: the map. While navigating, a side panel holds the next turn, speed, arrival and End. */
+/** Width of the dash column beside the map. */
+private val DASH = 340.dp
+
+/**
+ * Home: a dash column (clock, speed and limit, tiles or the next turn, music ribbon) beside a
+ * map that nothing covers. Double-tap the map or the turn card for a full-screen map.
+ */
 @Composable
 fun HomeScreen(state: GlanceState) {
     val map = rememberMapHolder()
-    val nav = state.nav
+    var fullMap by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    val toggleFull: () -> Unit = { if (HomeSetup.doubleTapMap) fullMap = !fullMap }
+    LaunchedEffect(HomeSetup.doubleTapMap) { map.onDoubleTap(if (HomeSetup.doubleTapMap) toggleFull else null) }
+    LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
+
     Row(Modifier.fillMaxSize()) {
-        if (nav != null) NavPanel(nav, state, Modifier.width(350.dp).fillMaxHeight().padding(10.dp))
-        Box(Modifier.weight(1f).fillMaxHeight()) {
+        if (!fullMap) Dash(state, Modifier.width(DASH).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), toggleFull)
+        Box(
+            Modifier.weight(1f).fillMaxHeight().padding(if (fullMap) 0.dp else 8.dp)
+                .clip(RoundedCornerShape(if (fullMap) 0.dp else 18.dp)),
+        ) {
+            val nav = state.nav
             MapPanel(map, state.destination, Modifier.fillMaxSize(), route = nav?.route?.geometry, guiding = nav != null, night = state.night)
-            if (nav == null) {
-                Column(Modifier.align(Alignment.TopStart).padding(14.dp).widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (state.destination != null) {
-                        DestinationCard(state.destination, state.destinationNote, state)
-                    } else {
-                        BigButton("Where to?", Palette.accent, Palette.onAccent, Modifier.width(260.dp)) { Ui.openSearch() }
-                    }
+            Column(Modifier.align(Alignment.TopStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (fullMap) MapPill("Back", Icon.CHEVRON_LEFT, { fullMap = false })
+                if (nav == null) {
+                    val d = state.destination
+                    if (d == null) MapPill("Where to?", Icon.SEARCH, { Ui.openSearch() }) else DestinationPill(d)
                 }
-                Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CameraAlert(state)
-                    SpeedBadge(state.vehicle.speedKmh, state.speedLimitKmh)
-                }
-                NowPlayingCard(state.nowPlaying, state.link, Modifier.align(Alignment.BottomEnd).padding(14.dp).widthIn(max = 340.dp), compact = true)
-            } else {
-                MiniPlayer(state, Modifier.align(Alignment.BottomEnd).padding(12.dp).widthIn(max = 330.dp))
             }
-            BigButton("Recenter", Palette.panel, modifier = Modifier.align(Alignment.TopEnd).padding(14.dp)) { map.recenter() }
+            if (nav != null) MapGlassButton(Icon.CLOSE, { Controls.stopNavigation() }, Modifier.align(Alignment.TopEnd).padding(12.dp))
+            Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                MapGlassButton(Icon.LOCATE, { map.recenter() })
+                if (HomeSetup.savePin) MapGlassButton(Icon.PIN_PLUS, {
+                    toast = Controls.saveHere()?.let { "Saved: ${it.label()}" } ?: "No GPS fix yet"
+                })
+            }
+            if (fullMap) FullMapSpeed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
+            toast?.let {
+                Text(
+                    it, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(14.dp).widthIn(max = 360.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 10.dp),
+                )
+            }
+            if (HomeSetup.editing) EditPanel(state, Modifier.fillMaxSize())
         }
     }
 }
 
-/** Everything for the drive in one column, with room to read it at a glance. */
+/** The dash column. While navigating it holds the turn and arrival; otherwise the tiles. */
 @Composable
-private fun NavPanel(nav: NavState, state: GlanceState, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        TurnCard(nav, Modifier.fillMaxWidth())
-        CameraAlert(state)
-        Spacer(Modifier.weight(1f))
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val p = nav.progress
-            val remainingM = p?.remainingM ?: nav.route?.distanceM
-            val remainingS = p?.remainingS ?: nav.route?.durationS
-            val arrival = nav.arrivalAtMillis ?: remainingS?.let { System.currentTimeMillis() + (it * 1000).toLong() }
-            Column(Modifier.weight(1f)) {
-                Text(arrival?.let { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(it)) } ?: "–", color = Palette.good, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    listOfNotNull(remainingS?.let { "${(it / 60).toInt().coerceAtLeast(1)} min" }, remainingM?.let { com.speedo.core.Instructions.shortDistance(it) }).joinToString(" · "),
-                    color = Palette.muted, fontSize = 16.sp,
-                )
+private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> Unit) {
+    val nav = state.nav
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+        ClockRow(nav)
+        val call = state.call
+        val banner = state.banner
+        val moving = (state.vehicle.speedKmh ?: 0.0) > 5
+        if (nav != null) {
+            TurnCard(nav, Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTapTurn() }) }, compact = true)
+            NavSpeedRow(state, nav)
+        } else {
+            SpeedRow(state)
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                call != null -> CallCard(call, Modifier.fillMaxSize())
+                banner != null -> NoticeCard(banner, moving, Modifier.fillMaxSize()) { Glance.clearBanner(banner.uid) }
+                else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (HomeSetup.cameraBanner) CameraAlert(state, Modifier.fillMaxWidth())
+                    TileGrid(state, if (nav != null) 2 else if (HomeSetup.fourTiles) 4 else 2)
+                }
             }
-            Text(state.vehicle.speedKmh?.roundToInt()?.toString() ?: "–", color = Palette.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-            Text(" km/h", color = Palette.muted, fontSize = 13.sp)
-            state.speedLimitKmh?.let { Spacer(Modifier.width(8.dp)); LimitSign(it, 48.dp) }
+        }
+        if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
+    }
+}
+
+@Composable
+private fun ClockRow(nav: NavState?) {
+    val now = rememberNow(10_000)
+    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)), color = Palette.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        Text(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)), color = Palette.muted, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        if (nav != null) {
+            IconButton(if (nav.muted) Icon.SPEAKER_OFF else Icon.SPEAKER, { Controls.setVoiceMuted(!nav.muted) }, size = 40.dp, background = Palette.panel)
+        } else {
+            val ctx = LocalContext.current
+            IconButton(if (HomeSetup.editing) Icon.CHECK else Icon.PENCIL, {
+                if (HomeSetup.editing) HomeSetup.save(ctx)
+                HomeSetup.editing = !HomeSetup.editing
+            }, size = 40.dp, background = if (HomeSetup.editing) Palette.accent else Palette.panel, tint = if (HomeSetup.editing) Palette.onAccent else Palette.text)
+        }
+    }
+}
+
+/** Amber a little over the limit, red well over it. */
+private fun speedColors(speed: Double?, limit: Int?): Pair<Color, Color> {
+    if (speed == null || limit == null) return Palette.panel to Palette.text
+    return when {
+        speed > limit + 15 -> Palette.bad to Color.White
+        speed > limit + 5 -> Palette.warn to Color(0xFF1A1200)
+        else -> Palette.panel to Palette.text
+    }
+}
+
+@Composable
+private fun SpeedBox(speed: Double?, limit: Int?, size: Dp) {
+    val (bg, fg) = speedColors(speed, limit)
+    val shape = if (HomeSetup.circleSpeed) CircleShape else RoundedCornerShape(size * 0.22f)
+    Column(
+        Modifier.size(size).clip(shape).background(bg),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(speed?.roundToInt()?.toString() ?: "–", color = fg, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.Bold, lineHeight = (size.value * 0.44f).sp)
+        Text("km/h", color = if (fg == Palette.text) Palette.muted else fg, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun SpeedRow(state: GlanceState) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 92.dp)
+        Spacer(Modifier.width(12.dp))
+        state.speedLimitKmh?.let { LimitSign(it, 62.dp); Spacer(Modifier.width(12.dp)) }
+        Column(Modifier.weight(1f)) {
+            Text(
+                state.roadName?.let { "On $it" } ?: if (state.speedLimitKmh == null) "Limit unknown here" else "Road limit",
+                color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            Text(if (state.speedLimitKmh == null) "Map data has none" else "From map data", color = Palette.muted, fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun NavSpeedRow(state: GlanceState, nav: NavState) {
+    val p = nav.progress
+    val remainingM = p?.remainingM ?: nav.route?.distanceM
+    val remainingS = p?.remainingS ?: nav.route?.durationS
+    val arrival = nav.arrivalAtMillis ?: remainingS?.let { System.currentTimeMillis() + (it * 1000).toLong() }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 70.dp)
+        Spacer(Modifier.width(8.dp))
+        state.speedLimitKmh?.let { LimitSign(it, 48.dp); Spacer(Modifier.width(10.dp)) }
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            Text(arrival?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: "–", color = Palette.good, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(
+                listOfNotNull(remainingS?.let { "${(it / 60).toInt().coerceAtLeast(1)} min" }, remainingM?.let { com.speedo.core.Instructions.shortDistance(it) }).joinToString(" · "),
+                color = Palette.muted, fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+/** Two or four tiles; while editing, tapping a tile picks the slot to fill. */
+@Composable
+private fun ColumnScope.TileGrid(state: GlanceState, count: Int) {
+    val tiles = HomeSetup.tiles
+    val rows = if (count == 4) listOf(0 to 1, 2 to 3) else listOf(0 to 1)
+    for ((a, b) in rows) {
+        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TileBox(tiles[a], state, a, Modifier.weight(1f).fillMaxHeight())
+            TileBox(tiles[b], state, b, Modifier.weight(1f).fillMaxHeight())
+        }
+    }
+}
+
+@Composable
+private fun TileBox(tile: Tile, state: GlanceState, slot: Int, modifier: Modifier) {
+    val editing = HomeSetup.editing
+    val picked = editing && HomeSetup.editSlot == slot
+    val (value, unit) = tile.value(state)
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Palette.panel)
+            .then(if (editing) Modifier.border(2.dp, if (picked) Palette.accent else Palette.line, RoundedCornerShape(16.dp)) else Modifier)
+            .then(if (editing) Modifier.clickable { HomeSetup.editSlot = slot } else Modifier)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(tile.label, color = if (picked) Palette.accent else Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, color = Palette.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (unit.isNotEmpty()) Text(" $unit", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp), maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun EditChoice(label: String, options: List<String>, selected: String, modifier: Modifier, onSelect: (String) -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, color = Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        Segmented(options, selected, onSelect)
+    }
+}
+
+/** A chosen but not started destination: its name, Go, and clear. */
+@Composable
+private fun DestinationPill(d: Destination) {
+    Row(
+        Modifier.widthIn(max = 380.dp).height(48.dp).clip(RoundedCornerShape(24.dp))
+            .background(if (Palette.colors.dark) Color(0xD9111416) else Color(0xEBFFFFFF)).padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        SvgIcon(Icon.PIN, Palette.accent, 18.dp)
+        Text(d.label(), color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        Text(
+            "Go", color = Palette.onAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Palette.accent).clickable { Controls.navigateTo(d) }.padding(horizontal = 18.dp, vertical = 10.dp),
+        )
+        IconButton(Icon.CLOSE, { Glance.setDestination(null, null) }, size = 40.dp)
+    }
+}
+
+/** Speed and limit on the full-screen map, since the dash is hidden. */
+@Composable
+private fun FullMapSpeed(state: GlanceState, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SpeedBox(state.vehicle.speedKmh, state.speedLimitKmh, 64.dp)
+        state.speedLimitKmh?.let { LimitSign(it, 48.dp) }
+    }
+}
+
+/** Edit mode: layout switches and the list of readings for the picked tile. Covers the map only while editing. */
+@Composable
+private fun EditPanel(state: GlanceState, modifier: Modifier) {
+    val ctx = LocalContext.current
+    Column(modifier.background(Palette.bg).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Edit Home", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text("Tap a tile on the left, then pick what it shows", color = Palette.muted, fontSize = 13.sp)
+            }
+            Text("Reset", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { HomeSetup.reset() }.padding(12.dp))
+            Text(
+                "Done", color = Palette.onAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(Palette.accent)
+                    .clickable { HomeSetup.save(ctx); HomeSetup.editing = false }.padding(horizontal = 18.dp, vertical = 10.dp),
+            )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            BigButton(if (nav.muted) "🔇" else "🔊", Palette.panel) { Controls.setVoiceMuted(!nav.muted) }
-            BigButton("End route", Palette.bad, Color.White, Modifier.weight(1f)) { Controls.stopNavigation() }
+            EditChoice("Tiles", listOf("2", "4"), if (HomeSetup.fourTiles) "4" else "2", Modifier.weight(1f)) { HomeSetup.fourTiles = it == "4" }
+            EditChoice("Speed", listOf("Square", "Circle"), if (HomeSetup.circleSpeed) "Circle" else "Square", Modifier.weight(1f)) { HomeSetup.circleSpeed = it == "Circle" }
+            EditChoice("Music", listOf("Top", "Bottom"), if (HomeSetup.ribbonTop) "Top" else "Bottom", Modifier.weight(1f)) { HomeSetup.ribbonTop = it == "Top" }
+        }
+        val obd = state.vehicle.rpm != null || state.vehicle.coolantC != null
+        for (row in Tile.entries.chunked(4)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (t in row) {
+                    val current = HomeSetup.tiles.getOrNull(HomeSetup.editSlot) == t
+                    val enabled = !t.obd || obd
+                    Column(
+                        Modifier.weight(1f).height(52.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (current) Palette.accent else Palette.panel)
+                            .then(if (enabled) Modifier.clickable { HomeSetup.setTile(HomeSetup.editSlot, t) } else Modifier)
+                            .padding(horizontal = 10.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(t.label, color = if (current) Palette.onAccent else if (enabled) Palette.text else Palette.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        if (!enabled) Text("Needs OBD", color = Palette.muted, fontSize = 11.sp)
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
         }
     }
 }

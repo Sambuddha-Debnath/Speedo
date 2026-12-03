@@ -20,7 +20,7 @@ object Prefs {
     fun voice(context: Context): Boolean = p(context).getBoolean("voice", true)
     fun setVoice(context: Context, on: Boolean) = p(context).edit().putBoolean("voice", on).apply()
 
-    fun style(context: Context): String = p(context).getString("style", "C") ?: "C"
+    fun style(context: Context): String = com.speedo.car.ui.Styles.key(p(context).getString("style", "blue") ?: "blue")
     fun setStyle(context: Context, style: String) = p(context).edit().putString("style", style).apply()
 
     /** "auto" (sunrise/sunset), "day" or "night". */
@@ -59,4 +59,11 @@ object Prefs {
     private fun dest(j: JSONObject) = Destination(j.getDouble("lat"), j.getDouble("lon"), j.optString("name").ifBlank { null })
     private fun list(a: JSONArray?): List<Destination> =
         if (a == null) emptyList() else (0 until a.length()).mapNotNull { runCatching { dest(a.getJSONObject(it)) }.getOrNull() }
+
+    fun str(context: Context, key: String, default: String): String = p(context).getString(key, default) ?: default
+    fun setStr(context: Context, key: String, value: String) = p(context).edit().putString(key, value).apply()
+    fun bool(context: Context, key: String, default: Boolean): Boolean = p(context).getBoolean(key, default)
+    fun setBool(context: Context, key: String, value: Boolean) = p(context).edit().putBoolean(key, value).apply()
+    fun int(context: Context, key: String, default: Int): Int = p(context).getInt(key, default)
+    fun setInt(context: Context, key: String, value: Int) = p(context).edit().putInt(key, value).apply()
 }

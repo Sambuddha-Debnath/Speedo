@@ -7,12 +7,12 @@ import kotlin.math.cos
 import kotlin.math.sqrt
 
 /** A road from OpenStreetMap with its speed limit (km/h), or a highway type to guess from. */
-data class RoadWay(val id: Long, val points: List<LatLon>, val maxspeedKmh: Int?, val highway: String?)
+data class RoadWay(val id: Long, val points: List<LatLon>, val maxspeedKmh: Int?, val highway: String?, val name: String? = null)
 
 /** A speed camera from OpenStreetMap (highway=speed_camera). */
 data class SpeedCamera(val at: LatLon, val maxspeedKmh: Int?)
 
-data class RoadInfo(val limitKmh: Int?, val limitGuessed: Boolean, val cameraAheadM: Int?, val cameraLimitKmh: Int?)
+data class RoadInfo(val limitKmh: Int?, val limitGuessed: Boolean, val cameraAheadM: Int?, val cameraLimitKmh: Int?, val roadName: String? = null)
 
 /**
  * Speed limits and camera alerts from OpenStreetMap data (fetched around the car with Overpass),
@@ -108,6 +108,6 @@ object RoadRules {
                 camLimit = c.maxspeedKmh
             }
         }
-        return RoadInfo(tagged ?: guess, tagged == null && guess != null, camM?.toInt(), camLimit)
+        return RoadInfo(tagged ?: guess, tagged == null && guess != null, camM?.toInt(), camLimit, bestWay?.name)
     }
 }
