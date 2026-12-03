@@ -115,26 +115,6 @@ class MapHolder(context: Context) {
             style.addSource(GeoJsonSource(ROUTE_SOURCE))
             style.addSource(GeoJsonSource(TRACK_SOURCE))
             addTraffic(style)
-            style.addSource(GeoJsonSource(JOIN_SOURCE))
-            style.addSource(GeoJsonSource(ALT_SOURCE))
-            style.addLayer(
-                LineLayer(ALT_LAYER, ALT_SOURCE).withProperties(
-                    PropertyFactory.lineColor("#8A96A8"),
-                    PropertyFactory.lineWidth(6f),
-                    PropertyFactory.lineOpacity(0.8f),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                ),
-            )
-            style.addLayer(
-                LineLayer(JOIN_LAYER, JOIN_SOURCE).withProperties(
-                    PropertyFactory.lineColor("#4C8DFF"),
-                    PropertyFactory.lineWidth(4f),
-                    // Solid and faint rather than dashed: dashed lines crashed the emulator's map renderer.
-                    PropertyFactory.lineOpacity(0.55f),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                ),
-            )
             style.addLayer(
                 LineLayer(TRACK_LAYER, TRACK_SOURCE).withProperties(
                     PropertyFactory.lineColor("#F2B84B"),
@@ -225,6 +205,7 @@ class MapHolder(context: Context) {
     fun showAlternatives(lines: List<List<LatLon>>?) {
         alts = lines
         if (destroyed) return
+        if (!ensureLayer(ALT_SOURCE, ALT_LAYER, "#8A96A8", 6f, 0.8f, lines?.firstOrNull())) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(ALT_SOURCE) ?: return
         val features = lines.orEmpty().filter { it.size >= 2 }.map { pts -> Feature.fromGeometry(LineString.fromLngLats(pts.map { Point.fromLngLat(it.lon, it.lat) })) }
         source.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -278,7 +259,7 @@ class MapHolder(context: Context) {
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(16.6).tilt(GUIDE_TILT)
-                        .bearing(p?.routeBearing ?: fix.bearing?.toDouble() ?: 0.0).padding(0.0, view.height * GUIDE_PAD, 0.0, 0.0).build(),
+                        .bearing(p?.routeBearing ?: fix.bearing?.toDouble() ?: 0.0).build(),
                 ),
                 800,
             )
@@ -371,7 +352,7 @@ class MapHolder(context: Context) {
             m.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(lastZoom).tilt(GUIDE_TILT).bearing(bearing)
-                        .padding(0.0, view.height * GUIDE_PAD, 0.0, 0.0).build(),
+                        .build(),
                 ),
                 900,
             )
@@ -385,6 +366,31 @@ class MapHolder(context: Context) {
             zoom?.let { b.zoom(it) }
             m.moveCamera(CameraUpdateFactory.newCameraPosition(b.build()))
         }
+    }
+
+    /**
+     * Extra lines (other routes, the line to the route) get their source and layer only when
+     * there is something to draw, under Speedo's route. Keeps the map as simple as the builds
+     * that never crashed the emulator's renderer. Returns false when there is nothing to draw.
+     */
+    private fun ensureLayer(sourceId: String, layerId: String, color: String, width: Float, opacity: Float, sample: List<LatLon>?): Boolean {
+        val style = map?.style ?: return false
+        if (style.getSource(sourceId) != null) return true
+        if (sample == null || sample.size < 2) return false
+        runCatching {
+            style.addSource(GeoJsonSource(sourceId))
+            style.addLayerBelow(
+                LineLayer(layerId, sourceId).withProperties(
+                    PropertyFactory.lineColor(color),
+                    PropertyFactory.lineWidth(width),
+                    PropertyFactory.lineOpacity(opacity),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                ),
+                ROUTE_CASING,
+            )
+        }
+        return style.getSource(sourceId) != null
     }
 
     /** The route ahead of the car only. */
@@ -422,6 +428,7 @@ class MapHolder(context: Context) {
 
     private fun drawLine(sourceId: String, points: List<LatLon>?) {
         if (destroyed) return
+        if (sourceId == JOIN_SOURCE && !ensureLayer(JOIN_SOURCE, JOIN_LAYER, "#4C8DFF", 4f, 0.55f, points)) return
         val source = map?.style?.getSourceAs<GeoJsonSource>(sourceId) ?: return
         if (points == null || points.size < 2) {
             source.setGeoJson(FeatureCollection.fromFeatures(emptyList<Feature>()))
