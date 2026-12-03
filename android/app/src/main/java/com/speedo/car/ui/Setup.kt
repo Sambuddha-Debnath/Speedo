@@ -105,7 +105,7 @@ object AlertSetup {
     private var cameraWarned = false
     private var tone: ToneGenerator? = null
 
-    private fun chime() {
+    fun chime() {
         runCatching {
             val t = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 80).also { tone = it }
             t.startTone(ToneGenerator.TONE_PROP_BEEP2, 350)

@@ -151,6 +151,23 @@ class DestinationServer(private val port: Int = PORT) {
         return JSONObject()
             .put("iphoneLink", s.link.phase.name)
             .put("destination", s.destination?.let { JSONObject().put("lat", it.lat).put("lon", it.lon).put("name", it.name) } ?: JSONObject.NULL)
+            // Read by tools/realme-test.sh on the real phone.
+            .put("iphoneName", s.link.iphoneName ?: JSONObject.NULL)
+            .put("notificationsShared", s.link.ancs)
+            .put("musicShared", s.link.ams)
+            .put("iphoneBattery", s.iphoneBattery ?: JSONObject.NULL)
+            .put("nowPlaying", s.nowPlaying?.toString() ?: JSONObject.NULL)
+            .put("gps", s.gps?.let {
+                JSONObject().put("lat", it.lat).put("lon", it.lon).put("accuracyM", it.accuracy?.toDouble() ?: JSONObject.NULL)
+                    .put("speedKmh", it.speedKmh?.toDouble() ?: JSONObject.NULL)
+                    .put("ageS", (System.currentTimeMillis() - it.timeMillis) / 1000)
+            } ?: JSONObject.NULL)
+            .put("navigating", s.nav != null)
+            .put("speedLimitKmh", s.speedLimitKmh ?: JSONObject.NULL)
+            .put("roadName", s.roadName ?: JSONObject.NULL)
+            .put("wifi", s.network.wifi).put("internet", s.network.internet)
+            .put("iphoneHotspot", s.network.onIphoneHotspot).put("address", s.network.address ?: JSONObject.NULL)
+            .put("demo", s.demo)
             .toString()
     }
 

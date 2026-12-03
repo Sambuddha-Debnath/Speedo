@@ -115,6 +115,14 @@ class MainActivity : ComponentActivity() {
             "hot" -> Glance.update { it.copy(batteryTempC = 47.5f) }
             "clear" -> Glance.update { it.copy(banner = null, call = null) }
         }
+        // Real-device test script (tools/realme-test.sh): end a route it started, and play the alert sounds.
+        when (intent.getStringExtra("route")) {
+            "end" -> Controls.navigator.stop()
+        }
+        when (intent.getStringExtra("sound")) {
+            "chime" -> com.speedo.car.ui.AlertSetup.chime()
+            "voice" -> Controls.navigator.readAloud("In 200 metres, turn left. Speed camera ahead.")
+        }
     }
 
     override fun onStart() {

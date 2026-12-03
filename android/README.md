@@ -69,6 +69,9 @@ Dash → **Add** → pick a widget (e.g. Spotify, if installed on the Realme). A
 ## Make Speedo the home screen (optional)
 Settings → **Use Speedo as the home screen** → choose Speedo. Also tap **Allow running in background** so realme UI doesn't stop the iPhone link.
 
+## Real-device test script
+Plug the Realme into a computer with adb (USB debugging on) and run `bash android/tools/realme-test.sh --interactive`. It checks permissions, GPS, the destination server, every screen, map links, sounds, the iPhone link and power-on wake, then writes a report, screenshots and a zip to upload. Add `--update` to install the latest APK first.
+
 ## Build
 GitHub Actions (`.github/workflows/speedo-apk.yml`) runs `./gradlew :core:test :app:assembleDebug` and publishes the APK. A second job runs it on an Android 14 emulator sized like the Realme (`tools/emulator-tour.sh`), walks every screen and flow, and publishes screenshots as `speedo-screens.zip` on the `speedo-apk-screens` prerelease. `core` is plain Kotlin (ANCS/AMS parsing, destination parsing, GPS car logic) with JVM unit tests.
 
