@@ -251,7 +251,15 @@ class MapHolder(context: Context) {
         overview = false
         userPanned = false
         lastZoom = 16.6
-        if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.NONE }
+        if (locationOn) {
+            // Same as the builds that ran clean on the emulator: tracking with the heading, then tilt.
+            runCatching {
+                m.locationComponent.cameraMode = CameraMode.TRACKING_GPS
+                m.locationComponent.zoomWhileTracking(16.6, 800)
+                m.animateCamera(CameraUpdateFactory.tiltTo(GUIDE_TILT))
+            }
+            return
+        }
         val fix = Glance.state.value.gps ?: return
         val p = Glance.state.value.nav?.progress
         val at = p?.snapped ?: LatLon(fix.lat, fix.lon)
@@ -343,7 +351,15 @@ class MapHolder(context: Context) {
             speed > 45 -> 16.0
             else -> 16.6
         }
-        // Ease towards the target zoom so it never jumps.
+        if (locationOn) {
+            // The location layer follows the (snapped) arrow and its heading; Speedo only changes the zoom.
+            if (kotlin.math.abs(target - lastZoom) >= 0.3) {
+                lastZoom = target
+                runCatching { m.locationComponent.zoomWhileTracking(target, 1_500) }
+            }
+            return
+        }
+        // Without the location layer, move the camera with the car by hand.
         lastZoom += (target - lastZoom).coerceIn(-0.25, 0.25)
         val at = p.snapped ?: LatLon(fix.lat, fix.lon)
         val bearing = p.routeBearing?.takeIf { p.snapped != null } ?: fix.bearing?.toDouble() ?: m.cameraPosition.bearing
