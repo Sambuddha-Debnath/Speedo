@@ -490,10 +490,10 @@ private fun EventRow(title: String, detail: String, value: String, unit: String,
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.panel)
             .then(if (selected) Modifier.border(2.dp, tint, RoundedCornerShape(14.dp)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
             SvgIcon(icon, tint, 16.dp)
         }
         Spacer(Modifier.width(10.dp))

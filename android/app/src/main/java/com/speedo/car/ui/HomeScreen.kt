@@ -111,7 +111,8 @@ private fun Dash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> 
         val moving = (state.vehicle.speedKmh ?: 0.0) > 5
         if (nav != null) {
             TurnCard(nav, Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTapTurn() }) }, compact = true)
-            NavSpeedRow(state, nav)
+            // A ringing call needs the room for its buttons; speed and arrival come back after.
+            if (call == null) NavSpeedRow(state, nav)
         } else {
             SpeedRow(state)
         }

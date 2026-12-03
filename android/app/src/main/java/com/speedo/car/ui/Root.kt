@@ -110,7 +110,7 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
                 // Home shows calls and messages in its dash, never over the map.
             } else if (call != null) {
                 CallBanner(call, Modifier.align(Alignment.TopCenter).padding(12.dp))
-            } else if (banner != null) {
+            } else if (banner != null && Ui.screen != Screen.IPHONE) {
                 NotificationBanner(banner, Modifier.align(Alignment.TopCenter).padding(12.dp))
             }
             state.batteryTempC?.takeIf { it >= HOT_C }?.let {
