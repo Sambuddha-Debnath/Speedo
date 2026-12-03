@@ -74,6 +74,9 @@ class MapHolder(context: Context) {
         }
         view.getMapAsync { m ->
             map = m
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE && navigating) userPanned = true
+            }
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isCompassEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
@@ -185,8 +188,8 @@ class MapHolder(context: Context) {
             overview = false
             drawLine(JOIN_SOURCE, null)
             map?.let {
-                if (locationOn) runCatching { it.locationComponent.cameraMode = CameraMode.TRACKING }
                 camera(it, zoom = null, tilt = 0.0, top = 0.0)
+                if (locationOn) runCatching { it.locationComponent.cameraMode = CameraMode.TRACKING }
             }
         }
     }
@@ -259,14 +262,29 @@ class MapHolder(context: Context) {
         }
     }
 
+    /** While guiding Speedo moves the camera itself on every fix (see [guideCamera]). */
     private fun follow() {
         val m = map ?: return
         overview = false
+        userPanned = false
         lastZoom = 16.6
-        if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.TRACKING_GPS }
-        // Heading-up, tilted, with the car in the lower third so more road ahead is visible.
-        camera(m, zoom = 16.6, tilt = 55.0, top = view.height * 0.45)
+        if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.NONE }
+        val fix = Glance.state.value.gps ?: return
+        val p = Glance.state.value.nav?.progress
+        val at = p?.snapped ?: LatLon(fix.lat, fix.lon)
+        runCatching {
+            m.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(16.6).tilt(55.0)
+                        .bearing(p?.routeBearing ?: fix.bearing?.toDouble() ?: 0.0).padding(0.0, view.height * 0.45, 0.0, 0.0).build(),
+                ),
+                800,
+            )
+        }
     }
+
+    /** Set when the driver drags the map during guidance; the locate button resumes following. */
+    private var userPanned = false
 
     @SuppressLint("MissingPermission")
     fun enableLocationIfAllowed() {
@@ -302,7 +320,7 @@ class MapHolder(context: Context) {
      */
     fun showFix(fix: com.speedo.car.GpsFix) {
         // Never touch the GL map after it was stopped or destroyed (the emulator tour crashed in the renderer).
-        if (!locationOn || destroyed || !started) return
+        if (destroyed || !started) return
         val progress = Glance.state.value.nav?.progress
         val snapped = if (navigating) progress?.snapped else null
         val l = android.location.Location("speedo").apply {
@@ -314,7 +332,7 @@ class MapHolder(context: Context) {
             fix.accuracy?.let { accuracy = it }
             fix.altitude?.let { altitude = it }
         }
-        runCatching { map?.locationComponent?.forceLocationUpdate(l) }
+        if (locationOn) runCatching { map?.locationComponent?.forceLocationUpdate(l) }
         if (navigating && progress != null) guideCamera(fix, progress)
     }
 
@@ -326,7 +344,7 @@ class MapHolder(context: Context) {
             drawLine(ROUTE_SOURCE, remainingRoute(p))
             drawLine(JOIN_SOURCE, if (!p.joined) route?.firstOrNull()?.let { listOf(LatLon(fix.lat, fix.lon), it) } else null)
         }
-        if (overview) return
+        if (overview || userPanned) return
         val speed = fix.speedKmh ?: 0f
         val target = when {
             p.distanceToNextM < 150 -> 17.6
@@ -335,39 +353,28 @@ class MapHolder(context: Context) {
             speed > 45 -> 16.0
             else -> 16.6
         }
-        if (kotlin.math.abs(target - lastZoom) >= 0.3) {
-            lastZoom = target
-            if (locationOn) runCatching { m.locationComponent.zoomWhileTracking(target, 1_200) }
-            else runCatching { m.animateCamera(CameraUpdateFactory.zoomTo(target), 1_200) }
-        }
-        // Without the location layer, move the camera with the car by hand.
-        if (!locationOn) {
-            val at = p.snapped ?: LatLon(fix.lat, fix.lon)
-            runCatching {
-                m.animateCamera(CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder(m.cameraPosition).target(LatLng(at.lat, at.lon)).bearing(p.routeBearing ?: fix.bearing?.toDouble() ?: m.cameraPosition.bearing).build(),
-                ), 900)
-            }
+        // Ease towards the target zoom so it never jumps.
+        lastZoom += (target - lastZoom).coerceIn(-0.25, 0.25)
+        val at = p.snapped ?: LatLon(fix.lat, fix.lon)
+        val bearing = p.routeBearing?.takeIf { p.snapped != null } ?: fix.bearing?.toDouble() ?: m.cameraPosition.bearing
+        // Heading-up, tilted, with the car in the lower part of the map so more road ahead shows.
+        runCatching {
+            m.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(lastZoom).tilt(55.0).bearing(bearing)
+                        .padding(0.0, view.height * 0.45, 0.0, 0.0).build(),
+                ),
+                900,
+            )
         }
     }
 
-    /**
-     * Zoom, tilt and top padding. While the location layer is tracking, this uses its own
-     * "while tracking" moves: an ordinary camera move with a target stops the tracking, which left
-     * the map behind the car (no route or car on screen in the emulator run).
-     */
+    /** Tilt and top padding back to normal (after guidance), then follow the car north-up again. */
     private fun camera(m: MapLibreMap, zoom: Double?, tilt: Double, top: Double) {
         runCatching {
-            if (locationOn) {
-                val lc = m.locationComponent
-                lc.paddingWhileTracking(doubleArrayOf(0.0, top, 0.0, 0.0), 800)
-                lc.tiltWhileTracking(tilt, 800)
-                zoom?.let { lc.zoomWhileTracking(it, 800) }
-            } else {
-                val b = CameraPosition.Builder(m.cameraPosition).tilt(tilt).padding(0.0, top, 0.0, 0.0)
-                zoom?.let { b.zoom(it) }
-                m.animateCamera(CameraUpdateFactory.newCameraPosition(b.build()), 800)
-            }
+            val b = CameraPosition.Builder(m.cameraPosition).tilt(tilt).bearing(0.0).padding(0.0, top, 0.0, 0.0)
+            zoom?.let { b.zoom(it) }
+            m.moveCamera(CameraUpdateFactory.newCameraPosition(b.build()))
         }
     }
 
