@@ -127,7 +127,8 @@ class MapHolder(context: Context) {
                 LineLayer(JOIN_LAYER, JOIN_SOURCE).withProperties(
                     PropertyFactory.lineColor("#4C8DFF"),
                     PropertyFactory.lineWidth(4f),
-                    PropertyFactory.lineDasharray(arrayOf(0.5f, 2f)),
+                    // Solid and faint rather than dashed: dashed lines crashed the emulator's map renderer.
+                    PropertyFactory.lineOpacity(0.55f),
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 ),
             )
