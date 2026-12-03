@@ -1,8 +1,6 @@
 package com.speedo.car.ui
 
 import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -103,14 +101,9 @@ object AlertSetup {
 
     private var alerted = false
     private var cameraWarned = false
-    private var tone: ToneGenerator? = null
 
-    fun chime() {
-        runCatching {
-            val t = tone ?: ToneGenerator(AudioManager.STREAM_MUSIC, 80).also { tone = it }
-            t.startTone(ToneGenerator.TONE_PROP_BEEP2, 350)
-        }
-    }
+    /** On the speaker chosen in Settings → Voice (the car, the phone, or Automatic). */
+    fun chime() = com.speedo.car.audio.AudioRoutes.chime()
 
     /** Runs on every GPS fix: one chime (or a spoken limit) when you go over, again only after slowing down. */
     fun onFix(fix: GpsFix) {

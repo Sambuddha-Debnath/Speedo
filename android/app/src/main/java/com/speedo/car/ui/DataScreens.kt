@@ -20,6 +20,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,61 +61,105 @@ private fun compass(deg: Double?): String {
 fun ObdScreen(state: GlanceState) {
     val v = state.vehicle
     val peaks by Trips.peaks.collectAsState()
+    val elevation by Trips.elevation.collectAsState()
     val t = v.trip
+    val obd = v.source != VehicleDataSource.GPS
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Panel(Modifier.weight(1.1f).fillMaxHeight(), padding = 16.dp) {
+        // Speed and trip: the PWA's gauge with the limit, trip distance and time, average and top speed, heading.
+        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 14.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label("Speed")
+                Spacer(Modifier.weight(1f))
+                Text("${compass(v.headingDeg)} ${v.headingDeg?.let { "${it.roundToInt()}°" } ?: ""}", color = Palette.muted, fontSize = 14.sp, maxLines = 1)
+            }
+            SpeedDial(v.speedKmh, state.speedLimitKmh, Modifier.weight(1f).fillMaxWidth())
+            val avg = if (t.movingSeconds > 30) t.distanceKm / (t.movingSeconds / 3600.0) else null
+            Row(Modifier.fillMaxWidth()) {
+                Stat("Trip", "${Units.distance(t.distanceKm)} ${Units.distanceUnit}", Modifier.weight(1f))
+                Stat("Moving", duration(t.movingSeconds), Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                Stat("Average", "${Units.speed(avg)} ${Units.speedUnit}", Modifier.weight(1f))
+                Stat("Top", "${Units.speed(t.maxSpeedKmh.takeIf { it > 0 })} ${Units.speedUnit}", Modifier.weight(1f))
+            }
+        }
+        // Forces: acceleration and braking with peaks (as in the PWA), cornering, harsh counts.
+        Panel(Modifier.weight(1.05f).fillMaxHeight(), padding = 14.dp) {
             Label("Forces (m/s²)")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             ForceBar("Acceleration", (v.accelMps2 ?: 0.0).coerceAtLeast(0.0), peaks.accel, 2.5, Palette.good)
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             ForceBar("Braking", (-(v.accelMps2 ?: 0.0)).coerceAtLeast(0.0), peaks.brake, 3.0, Palette.bad)
-            Spacer(Modifier.height(14.dp))
-            ForceBar("Cornering", v.lateralMps2 ?: 0.0, null, 3.0, Palette.warn)
+            Spacer(Modifier.height(10.dp))
+            ForceBar("Cornering", abs(v.lateralMps2 ?: 0.0), null, 3.0, Palette.warn)
             Spacer(Modifier.weight(1f))
+            if (obd) {
+                Label("Engine")
+                Row(Modifier.fillMaxWidth()) {
+                    Stat("RPM", f(v.rpm), Modifier.weight(1f))
+                    Stat("Coolant", "${f(v.coolantC)}°", Modifier.weight(1f))
+                    Stat("Battery", "${f(v.batteryV, 1)} V", Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             Label("Harsh this trip")
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 Stat("Braking", t.harshBraking.toString(), Modifier.weight(1f))
                 Stat("Accel", t.harshAcceleration.toString(), Modifier.weight(1f))
                 Stat("Corners", t.sharpCorners.toString(), Modifier.weight(1f))
             }
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                v.lastEvent?.let { e ->
-                    val what = when (e.type) {
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val last = v.lastEvent
+                if (last != null) {
+                    val what = when (last.type) {
                         DrivingEventType.HARSH_BRAKING -> "Harsh braking"
-                        DrivingEventType.HARSH_ACCELERATION -> "Harsh acceleration"
+                        DrivingEventType.HARSH_ACCELERATION -> "Harsh accel"
                         DrivingEventType.SHARP_CORNER -> "Sharp corner"
                     }
-                    Text("Last: $what", color = if (e.high) Palette.bad else Palette.warn, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                } ?: Spacer(Modifier.weight(1f))
+                    Text("Last: $what", color = if (last.high) Palette.bad else Palette.warn, fontSize = 14.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 BigButton("New trip") { Controls.resetTrip() }
             }
         }
-        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 16.dp) {
+        // Road: pitch and roll cars, altitude with the climb so far, grade, lowest and highest point.
+        Panel(Modifier.weight(1f).fillMaxHeight(), padding = 14.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label("Pitch and roll")
+                Label("Tilt")
                 Spacer(Modifier.weight(1f))
                 if (!v.tiltConfident) Label("learning", Palette.warn, 11.sp)
+                Text("Level", color = Palette.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 10.dp).clickableNoRipple { Controls.levelHere() })
             }
-            TiltCar(v.pitchDeg, side = true, label = "Pitch ${f(v.pitchDeg, 1)}°", modifier = Modifier.weight(1f).fillMaxWidth())
-            TiltCar(v.rollDeg, side = false, label = "Roll ${f(v.rollDeg, 1)}°", modifier = Modifier.weight(1f).fillMaxWidth())
-            BigButton("Level here", modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Controls.levelHere() }
-        }
-        Panel(Modifier.weight(0.85f).fillMaxHeight(), padding = 16.dp) {
-            Label("Engine")
-            Spacer(Modifier.height(6.dp))
-            EngineRow("RPM", v.rpm, 0, "")
-            EngineRow("Coolant", v.coolantC, 0, "°C")
-            EngineRow("Battery", v.batteryV, 1, "V")
-            EngineRow("Load", v.engineLoadPct, 0, "%")
-            EngineRow("Throttle", v.throttlePct, 0, "%")
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (v.source == VehicleDataSource.GPS) "Now: phone GPS and motion sensors. Engine values arrive when the ELM327 adapter is set up." else "Source: OBD adapter",
-                color = Palette.muted, fontSize = 13.sp,
-            )
+            Row(Modifier.weight(0.9f).fillMaxWidth()) {
+                TiltCar(v.pitchDeg, side = true, label = "Pitch ${f(v.pitchDeg, 1)}°", modifier = Modifier.weight(1f))
+                TiltCar(v.rollDeg, side = false, label = "Roll ${f(v.rollDeg, 1)}°", modifier = Modifier.weight(1f))
+            }
+            Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 6.dp)) {
+                Label("Altitude")
+                Spacer(Modifier.weight(1f))
+                Text(Units.altitude(v.altitudeM), color = Palette.text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(" ${Units.altitudeUnit}", color = Palette.muted, fontSize = 13.sp)
+            }
+            ElevationProfile(elevation, Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.fillMaxWidth()) {
+                Text("Grade ${v.gradePct?.let { (if (it > 0) "+" else "") + f(it, 1) + "%" } ?: "–"}", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                val lo = elevation.minOfOrNull { it.second }
+                val hi = elevation.maxOfOrNull { it.second }
+                Text("${Units.altitude(lo)}–${Units.altitude(hi)} ${Units.altitudeUnit}", color = Palette.muted, fontSize = 13.sp, maxLines = 1)
+            }
         }
     }
 }
+
+private fun duration(s: Double): String {
+    val m = (s / 60).toInt()
+    return if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min"
+}
+
+private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+    this.then(Modifier.pointerInput(Unit) { detectTapGestures { onClick() } })
 
 @Composable
 private fun EngineRow(name: String, value: Double?, digits: Int, unit: String) {

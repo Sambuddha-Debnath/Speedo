@@ -110,6 +110,15 @@ class MapHolder(context: Context) {
         m.setStyle(Style.Builder().fromUri(if (isNight) NIGHT_STYLE else DAY_STYLE)) { style ->
             style.addSource(GeoJsonSource(ROUTE_SOURCE))
             style.addSource(GeoJsonSource(TRACK_SOURCE))
+            style.addSource(GeoJsonSource(JOIN_SOURCE))
+            style.addLayer(
+                LineLayer(JOIN_LAYER, JOIN_SOURCE).withProperties(
+                    PropertyFactory.lineColor("#4C8DFF"),
+                    PropertyFactory.lineWidth(4f),
+                    PropertyFactory.lineDasharray(arrayOf(0.5f, 2f)),
+                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                ),
+            )
             style.addLayer(
                 LineLayer(TRACK_LAYER, TRACK_SOURCE).withProperties(
                     PropertyFactory.lineColor("#F2B84B"),
@@ -159,7 +168,9 @@ class MapHolder(context: Context) {
             follow()
         } else if (!guiding && navigating) {
             navigating = false
-            map?.animateCamera(CameraUpdateFactory.tiltTo(0.0))
+            overview = false
+            drawLine(JOIN_SOURCE, null)
+            map?.let { camera(it, zoom = null, tilt = 0.0, top = 0.0) }
         }
     }
 
@@ -199,11 +210,11 @@ class MapHolder(context: Context) {
 
     private fun follow() {
         val m = map ?: return
+        overview = false
+        lastZoom = 16.6
         if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.TRACKING_GPS }
-        runCatching {
-            m.animateCamera(CameraUpdateFactory.zoomTo(16.5))
-            m.animateCamera(CameraUpdateFactory.tiltTo(45.0))
-        }
+        // Heading-up, tilted, with the car in the lower third so more road ahead is visible.
+        camera(m, zoom = 16.6, tilt = 55.0, top = view.height * 0.45)
     }
 
     @SuppressLint("MissingPermission")
@@ -228,19 +239,96 @@ class MapHolder(context: Context) {
         }.onFailure { Glance.log("Map location failed: ${it.message}") }
     }
 
-    /** Moves the location puck to Speedo's latest fix. */
+    private var lastZoom = 0.0
+    private var lastRemainingDraw = 0L
+    private var overview = false
+
+    /**
+     * Moves the location puck to Speedo's latest fix. While guiding it works like phone
+     * navigation: the puck sits on the road (snapped to the route) pointing along it, the
+     * camera zooms out on fast roads and in before a turn, the part already driven disappears,
+     * and a dotted line leads from a car park to the start of the route.
+     */
     fun showFix(fix: com.speedo.car.GpsFix) {
         if (!locationOn) return
+        val progress = Glance.state.value.nav?.progress
+        val snapped = if (navigating) progress?.snapped else null
         val l = android.location.Location("speedo").apply {
-            latitude = fix.lat
-            longitude = fix.lon
+            latitude = snapped?.lat ?: fix.lat
+            longitude = snapped?.lon ?: fix.lon
             time = fix.timeMillis
-            fix.bearing?.let { bearing = it }
+            ((if (snapped != null) progress.routeBearing?.toFloat() else null) ?: fix.bearing)?.let { bearing = it }
             fix.speedKmh?.let { speed = it / 3.6f }
             fix.accuracy?.let { accuracy = it }
             fix.altitude?.let { altitude = it }
         }
         runCatching { map?.locationComponent?.forceLocationUpdate(l) }
+        if (navigating && progress != null) guideCamera(fix, progress)
+    }
+
+    private fun guideCamera(fix: com.speedo.car.GpsFix, p: com.speedo.core.RouteState) {
+        val m = map ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastRemainingDraw > 2_000) {
+            lastRemainingDraw = now
+            drawLine(ROUTE_SOURCE, remainingRoute(p))
+            drawLine(JOIN_SOURCE, if (!p.joined) route?.firstOrNull()?.let { listOf(LatLon(fix.lat, fix.lon), it) } else null)
+        }
+        if (overview) return
+        val speed = fix.speedKmh ?: 0f
+        val target = when {
+            p.distanceToNextM < 150 -> 17.6
+            p.distanceToNextM < 400 -> 17.0
+            speed > 70 -> 15.4
+            speed > 45 -> 16.0
+            else -> 16.6
+        }
+        if (kotlin.math.abs(target - lastZoom) >= 0.3) {
+            lastZoom = target
+            runCatching { m.animateCamera(CameraUpdateFactory.zoomTo(target), 1_200) }
+        }
+    }
+
+    /** One camera move for zoom, tilt and top padding together (separate moves cancel each other). */
+    private fun camera(m: MapLibreMap, zoom: Double?, tilt: Double, top: Double) {
+        runCatching {
+            val b = CameraPosition.Builder(m.cameraPosition).tilt(tilt).padding(0.0, top, 0.0, 0.0)
+            zoom?.let { b.zoom(it) }
+            m.animateCamera(CameraUpdateFactory.newCameraPosition(b.build()), 800)
+        }
+    }
+
+    /** The route ahead of the car only. */
+    private fun remainingRoute(p: com.speedo.core.RouteState): List<LatLon>? {
+        val pts = route ?: return null
+        if (pts.size < 2 || p.alongM <= 0) return pts
+        var acc = 0.0
+        for (i in 1 until pts.size) {
+            acc += com.speedo.core.RouteTracker.distanceM(pts[i - 1], pts[i])
+            if (acc >= p.alongM) return listOfNotNull(p.snapped) + pts.subList(i, pts.size)
+        }
+        return pts.takeLast(2)
+    }
+
+    /** Whole remaining route on screen; tap again to follow the car. Returns true when now in overview. */
+    fun toggleOverview(): Boolean {
+        val m = map ?: return false
+        if (!navigating) return false
+        overview = !overview
+        if (overview) {
+            if (locationOn) runCatching { m.locationComponent.cameraMode = CameraMode.NONE }
+            val pts = remainingRoute(Glance.state.value.nav?.progress ?: return false.also { overview = false }) ?: return false
+            val b = LatLngBounds.Builder()
+            pts.forEach { b.include(LatLng(it.lat, it.lon)) }
+            Glance.state.value.gps?.let { b.include(LatLng(it.lat, it.lon)) }
+            runCatching {
+                m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).tilt(0.0).padding(0.0, 0.0, 0.0, 0.0).build()))
+                m.animateCamera(CameraUpdateFactory.newLatLngBounds(b.build(), 80))
+            }
+        } else {
+            follow()
+        }
+        return overview
     }
 
     private fun drawLine(sourceId: String, points: List<LatLon>?) {
@@ -280,6 +368,8 @@ class MapHolder(context: Context) {
         private const val ROUTE_LAYER = "speedo-route-line"
         private const val ROUTE_CASING = "speedo-route-casing"
         private const val TRACK_LAYER = "speedo-track-line"
+        private const val JOIN_SOURCE = "speedo-join"
+        private const val JOIN_LAYER = "speedo-join-line"
     }
 }
 

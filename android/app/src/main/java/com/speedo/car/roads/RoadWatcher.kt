@@ -45,12 +45,20 @@ object RoadWatcher {
         Glance.update { it.copy(speedLimitKmh = info.limitKmh, cameraAheadM = info.cameraAheadM, roadName = info.roadName) }
     }
 
-    /** The main Overpass server is often busy; these public mirrors serve the same data. */
+    /**
+     * The main Overpass server is often busy; these serve the same data. The drive log showed the
+     * busy server answering with an XML error page (not JSON), which used to stop the search
+     * instead of trying the next server; maps.mail.ru no longer resolves, so it is gone.
+     */
     private val SERVERS = listOf(
         "https://overpass-api.de/api/interpreter?data=",
+        "https://lz4.overpass-api.de/api/interpreter?data=",
+        "https://z.overpass-api.de/api/interpreter?data=",
+        "https://overpass.kumi.systems/api/interpreter?data=",
         "https://overpass.private.coffee/api/interpreter?data=",
-        "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=",
     )
+    /** The server that answered last time goes first next time. */
+    @Volatile private var preferred = 0
 
     private fun get(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -73,9 +81,13 @@ object RoadWatcher {
         )
         var body: String? = null
         var last: Exception? = null
-        for (server in SERVERS) {
+        val order = SERVERS.indices.sortedBy { if (it == preferred) -1 else it }
+        for (i in order) {
             try {
-                body = get(server + URLEncoder.encode(q, "UTF-8"))
+                val text = get(SERVERS[i] + URLEncoder.encode(q, "UTF-8"))
+                if (!text.trimStart().startsWith("{")) error("busy (${SERVERS[i].substringAfter("//").substringBefore('/')})")
+                body = text
+                preferred = i
                 break
             } catch (e: Exception) {
                 last = e

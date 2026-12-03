@@ -54,6 +54,7 @@ class Navigator(private val context: Context) {
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
+                tts?.setOnUtteranceProgressListener(progress)
                 val chosen = if (Prefs.str(context, "voice_voice", "English (India)") == "English (UK)") java.util.Locale.UK else java.util.Locale("en", "IN")
                 setVoice(chosen)
             }
@@ -119,7 +120,7 @@ class Navigator(private val context: Context) {
             main.post {
                 if (gen != generation) return@post
                 result.onSuccess { r ->
-                    tracker = RouteTracker(r.route)
+                    tracker = RouteTracker(r.route).also { if (reroute) it.markJoined() }
                     announcer.reset()
                     val first = r.route.steps.getOrNull(1)?.instruction
                     Glance.update { s ->
@@ -139,7 +140,7 @@ class Navigator(private val context: Context) {
     private fun guide(fix: GpsFix, nav: NavState) {
         val t = tracker ?: return
         val route = nav.route ?: return
-        val state = t.update(LatLon(fix.lat, fix.lon), fix.accuracy?.toDouble())
+        val state = t.update(LatLon(fix.lat, fix.lon), fix.accuracy?.toDouble(), fix.speedKmh?.toDouble(), fix.bearing?.toDouble(), fix.timeMillis)
         val arrival = System.currentTimeMillis() + (state.remainingS * 1000).toLong()
         if (state.arrived) {
             Glance.update { s -> s.copy(nav = s.nav?.copy(phase = NavPhase.ARRIVED, progress = state, message = "You have arrived", arrivalAtMillis = arrival)) }
@@ -149,6 +150,7 @@ class Navigator(private val context: Context) {
         }
         Glance.update { s -> s.copy(nav = s.nav?.copy(progress = state, arrivalAtMillis = arrival)) }
         if (state.offRoute) {
+            Glance.log("Off route by ${state.offsetM.toInt()} m; rerouting")
             route(fix, nav.destination, reroute = true)
             return
         }
@@ -158,11 +160,40 @@ class Navigator(private val context: Context) {
     /** Reads a message aloud (iPhone tab "Play"); not tied to route voice mute. */
     fun readAloud(text: String) {
         if (!ttsReady) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "speedo-msg-${System.nanoTime()}")
+        speak(text, "speedo-msg-${System.nanoTime()}")
     }
 
     private fun say(text: String) {
         if (Glance.state.value.nav?.muted == true || !ttsReady) return
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), "speedo-${System.nanoTime()}")
+        speak(text, "speedo-${System.nanoTime()}")
+    }
+
+    /**
+     * Speaks on the speaker chosen in Settings → Voice. "Automatic" lets Android pick (the car when
+     * connected); a chosen speaker gets the speech as a short file played on exactly that device.
+     */
+    private fun speak(text: String, id: String) {
+        val t = tts ?: return
+        if (!com.speedo.car.audio.AudioRoutes.routed()) {
+            t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+            return
+        }
+        val file = java.io.File(context.cacheDir, "$id.wav")
+        files[id] = file
+        if (t.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) {
+            files.remove(id)
+            t.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+        }
+    }
+
+    private val files = java.util.concurrent.ConcurrentHashMap<String, java.io.File>()
+
+    private val progress = object : android.speech.tts.UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {}
+        override fun onDone(utteranceId: String?) {
+            files.remove(utteranceId ?: return)?.let { com.speedo.car.audio.AudioRoutes.playFile(it) }
+        }
+        @Deprecated("Deprecated in Android")
+        override fun onError(utteranceId: String?) { files.remove(utteranceId ?: return)?.delete() }
     }
 }

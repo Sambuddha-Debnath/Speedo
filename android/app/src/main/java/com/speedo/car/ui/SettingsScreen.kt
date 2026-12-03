@@ -1,5 +1,8 @@
 package com.speedo.car.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,7 +63,7 @@ import java.util.Locale
 enum class SettingsSection(val title: String, val group: String, val keywords: String) {
     DISPLAY("Display and units", "EVERYWHERE", "day night brightness units km mph clock accent colour text size"),
     ALERTS("Speed alerts", "EVERYWHERE", "limit warn chime voice camera top speed"),
-    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache"),
+    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache car bluetooth speaker mic microphone audio"),
     STARTUP("Start-up", "EVERYWHERE", "power ignition open screen on connect menu home screen"),
     HOME("Home", "SCREENS", "tiles dash speed shape music bar save pin double tap camera"),
     LOCATION("Location", "SCREENS", "scene terrain compass coordinates climbing"),
@@ -322,6 +325,7 @@ private fun ColumnScope.VoiceSection() {
     Header("Voice and maps", "Turn-by-turn and the offline map cache", { VoiceSetup.reset(); save() })
     ChoiceRow("Spoken directions", if (VoiceSetup.directions == "Alerts only") "Only speed and camera alerts speak" else null, VoiceSetup.modes, VoiceSetup.directions) { VoiceSetup.directions = it; save() }
     ChoiceRow("Voice", "Uses the phone's text-to-speech", VoiceSetup.voices, VoiceSetup.voice) { VoiceSetup.voice = it; save() }
+    AudioRows()
     var cleared by remember { mutableStateOf(false) }
     SetRow("Map cache", if (cleared) "Cleared" else "Roads you've seen are kept (up to 200 MB) so they still draw without internet") {
         ActionChip("Clear") {
@@ -330,6 +334,62 @@ private fun ColumnScope.VoiceSection() {
         }
     }
     SetRow("Search and routes", "Places: Photon (OpenStreetMap). Routes: OSRM. Both need internet; the last route is kept offline.") {}
+}
+
+/** Car Bluetooth, and Speedo's speaker and mic, picked like the device menus in a video call. */
+@Composable
+private fun AudioRows() {
+    val c = LocalContext.current
+    val routes = com.speedo.car.audio.AudioRoutes
+    var tick by remember { mutableStateOf(0) } // re-reads the device lists when a menu opens
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) routes.testMic() }
+    PickRow(
+        "Car Bluetooth",
+        when {
+            routes.carName == null -> "Pick your car's stereo after pairing it in Android Bluetooth settings"
+            routes.carConnected -> "${routes.carName}: connected"
+            else -> "${routes.carName}: not connected"
+        },
+        listOf("None") + routes.pairedAudioDevices().also { tick },
+        routes.carName ?: "None",
+    ) { routes.chooseCar(it.takeIf { n -> n != "None" }) }
+    ToggleRow("Open Speedo when the car connects", null, routes.wakeOnCar) { routes.wakeOnCar = it; routes.save() }
+    PickRow("Speaker", "Voice directions, chimes and read-aloud messages. Calls and music stay on the iPhone.", routes.speakerChoices().also { tick }, routes.speaker) {
+        routes.speaker = it; routes.save()
+    }
+    PickRow("Mic", "For Speedo's listening features", routes.micChoices().also { tick }, routes.mic) { routes.mic = it; routes.save() }
+    SetRow("Test", routes.micLevel?.let { "Mic level ${"▮".repeat((it * 12).toInt().coerceAtLeast(1))}" } ?: "Plays a chime on the speaker, then listens on the mic for 5 s") {
+        ActionChip("Sound") { routes.chime() }
+        Spacer(Modifier.width(8.dp))
+        ActionChip("Mic") {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) routes.testMic()
+            else mic.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    SetRow("Pair a new device", null) { ActionChip("Bluetooth") { Launcher.openBluetoothSettings(c); tick++ } }
+}
+
+/** A row whose value opens a menu of choices (for lists too long for a segmented control). */
+@Composable
+private fun PickRow(title: String, sub: String?, options: List<String>, selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SetRow(title, sub) {
+        Box {
+            Text(
+                "$selected  ▾", color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 230.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp))
+                    .clickable { open = true }.padding(horizontal = 12.dp, vertical = 9.dp),
+            )
+            androidx.compose.material3.DropdownMenu(open, { open = false }) {
+                options.forEach { o ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(o, fontWeight = if (o == selected) FontWeight.Bold else FontWeight.Normal) },
+                        onClick = { open = false; onSelect(o) },
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

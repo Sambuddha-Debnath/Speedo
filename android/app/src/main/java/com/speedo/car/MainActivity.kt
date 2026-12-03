@@ -43,7 +43,8 @@ class MainActivity : ComponentActivity() {
                 SpeedoRoot(widgets = widgets, onRequestPermissions = ::askPermissions)
             }
         }
-        askPermissions()
+        // Only ask when something is missing; a plain restart of the screen must not reset a working iPhone link.
+        SpeedoPermissions.missing(this).takeIf { it.isNotEmpty() }?.let { permissionRequest.launch(it.toTypedArray()) }
         LinkService.start(this)
         if (intent?.hasExtra("screen") != true) Ui.screen = com.speedo.car.ui.StartSetup.firstScreen(this)
         handle(intent)

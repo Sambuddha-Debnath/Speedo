@@ -81,6 +81,7 @@ fun HomeScreen(state: GlanceState) {
             }
             if (nav != null) MapGlassButton(Icon.CLOSE, { Controls.stopNavigation() }, Modifier.align(Alignment.TopEnd).padding(12.dp))
             Column(Modifier.align(Alignment.BottomEnd).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (nav != null) MapGlassButton(Icon.OVERVIEW, { map.toggleOverview() })
                 MapGlassButton(Icon.LOCATE, { map.recenter() })
                 if (HomeSetup.savePin) MapGlassButton(Icon.PIN_PLUS, {
                     toast = Controls.saveHere()?.let { "Saved: ${it.label()}" } ?: "No GPS fix yet"

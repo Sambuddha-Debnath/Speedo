@@ -75,9 +75,11 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
         activity?.window?.let { if (StartSetup.keepScreenOn) it.addFlags(flag) else it.clearFlags(flag) }
     }
     androidx.compose.runtime.LaunchedEffect(Ui.screen) { com.speedo.car.Prefs.setStr(context, "start_last_screen", Ui.screen.name) }
+    // The phone's own font size is ignored: a bigger system font cut off button labels on the Realme.
+    // Speedo's Settings → Display → Large text is the one size control.
     val density = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, density.fontScale * if (DisplaySetup.largeText) 1.15f else 1f),
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, if (DisplaySetup.largeText) 1.15f else 1f),
     ) {
     Box(Modifier.fillMaxSize().background(Palette.bg)) {
     Row(Modifier.fillMaxSize()) {

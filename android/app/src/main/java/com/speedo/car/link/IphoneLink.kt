@@ -69,6 +69,10 @@ class IphoneLink(private val context: Context) {
     private var remote: BluetoothDevice? = null
     private val queue = GattQueue(main)
     private var subscribed = false
+    /** When the current connection attempt started, and whether its services were found. */
+    private var attemptAt = 0L
+    private var discovered = false
+    private var retries = 0
 
     private val assembler = AncsResponseAssembler()
     private val events = HashMap<Long, AncsNotificationEvent>()
@@ -86,17 +90,61 @@ class IphoneLink(private val context: Context) {
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
         bringUp()
+        main.postDelayed(watchdog, WATCHDOG_MS)
+    }
+
+    /**
+     * Keeps the link coming back by itself. The drive log showed a reconnect that stalled after
+     * "mtu" and "discover" timed out: the half-open connection blocked every later attempt, so the
+     * iPhone stayed unlinked for over an hour. Now a stuck attempt is closed and retried, with a
+     * growing pause (5 s up to 60 s) so the iPhone's battery isn't hammered.
+     */
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val linked = Glance.state.value.link.phase == LinkPhase.CONNECTED
+            val a = adapter
+            if (!linked && a != null && a.isEnabled && SpeedoPermissions.hasBluetooth(context)) {
+                val now = System.currentTimeMillis()
+                val g = gatt
+                val pause = (5_000L shl retries.coerceAtMost(4)).coerceAtMost(60_000L)
+                val phase = Glance.state.value.link.phase
+                val limit = if (phase == LinkPhase.PAIRING) 90_000L else if (discovered) 30_000L else 25_000L
+                if (g != null && now - attemptAt > limit) {
+                    // Not linked in time: stalled steps, or services hidden until the link was encrypted.
+                    Glance.log("iPhone link attempt stuck; starting again")
+                    dropClient(g)
+                    attemptAt = now
+                } else if (g == null && now - attemptAt > pause) {
+                    retries++
+                    reconnectSaved()
+                }
+            }
+            if (linked) retries = 0
+            main.postDelayed(this, WATCHDOG_MS)
+        }
+    }
+
+    private fun dropClient(g: BluetoothGatt) {
+        runCatching { g.disconnect() }
+        runCatching { g.close() }
+        if (gatt == g) gatt = null
+        queue.clear()
+        subscribed = false
+        discovered = false
     }
 
     fun stop() {
         if (!running) return
         running = false
+        main.removeCallbacks(watchdog)
         runCatching { context.unregisterReceiver(receiver) }
         tearDown()
     }
 
-    /** Stops and starts again, for example after permissions were granted. */
+    /** Stops and starts again, for example after permissions were granted. A working link is left alone. */
     fun restart() {
+        if (Glance.state.value.link.phase == LinkPhase.CONNECTED) return
         tearDown()
         if (running) bringUp()
     }
@@ -240,6 +288,8 @@ class IphoneLink(private val context: Context) {
         if (gatt != null) return
         Glance.log("Trying to reconnect to the paired iPhone")
         remote = device
+        attemptAt = System.currentTimeMillis()
+        discovered = false
         gatt = device.connectGatt(context, true, clientCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -282,6 +332,8 @@ class IphoneLink(private val context: Context) {
         queue.clear()
         subscribed = false
         resetSession()
+        attemptAt = System.currentTimeMillis()
+        discovered = false
         gatt = device.connectGatt(context, false, clientCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -291,6 +343,8 @@ class IphoneLink(private val context: Context) {
                 if (g != gatt) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     remote = g.device
+                    attemptAt = System.currentTimeMillis()
+                    discovered = false
                     queue.clear()
                     queue.enqueue("mtu") { g.requestMtu(185) }
                     queue.enqueue("discover") { g.discoverServices() }
@@ -307,7 +361,14 @@ class IphoneLink(private val context: Context) {
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             main.post {
                 queue.done()
-                if (g == gatt) onDiscovered(g)
+                if (g != gatt) return@post
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    Glance.log("iPhone services not read (status $status); retrying")
+                    dropClient(g)
+                    return@post
+                }
+                discovered = true
+                onDiscovered(g)
             }
         }
 
@@ -370,9 +431,12 @@ class IphoneLink(private val context: Context) {
         queue.clear()
         subscribed = false
         resetSession()
+        discovered = false
+        attemptAt = System.currentTimeMillis()
         if (running) {
             waitingStatus()
-            main.postDelayed({ if (running && gatt == null) reconnectSaved() }, 3_000)
+            // Quick first retry; the watchdog keeps trying after that.
+            main.postDelayed({ if (running && gatt == null) reconnectSaved() }, 2_000)
         }
     }
 
@@ -646,5 +710,6 @@ class IphoneLink(private val context: Context) {
         private const val GATT_AUTH_FAIL = 137
         private const val KEY_ADDRESS = "address"
         private const val KEY_NAME = "name"
+        private const val WATCHDOG_MS = 5_000L
     }
 }

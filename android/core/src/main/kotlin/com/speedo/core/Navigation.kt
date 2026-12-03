@@ -142,18 +142,40 @@ data class RouteState(
     val remainingS: Double,
     val offRoute: Boolean,
     val arrived: Boolean,
+    /** The car's position snapped onto the route line (for the map puck), or null when not on it. */
+    val snapped: LatLon? = null,
+    /** Direction of the route at the car, in degrees from north. */
+    val routeBearing: Double? = null,
+    /** False until the car first reaches the route (from a car park or a side road). */
+    val joined: Boolean = true,
+    /** "left" or "right": which side of the road the destination is on, near the end. */
+    val arrivalSide: String? = null,
+    /** How much slower than the router's estimate this drive is going (1.0 = as estimated). */
+    val paceFactor: Double = 1.0,
 )
 
 /**
- * Follows the car along a route: snaps each GPS fix to the route line, finds the next maneuver,
- * remaining distance and time, and notices when the car has left the route.
+ * Follows the car along a route, the way phone navigation apps do:
+ * - snaps each fix to the route, preferring segments that point the way the car is heading,
+ *   so a parallel service road or the opposite carriageway doesn't steal the match;
+ * - waits until the car has actually joined the route before it can be "off" it (starting in a
+ *   car park far from the road used to trigger a reroute every 15 s);
+ * - calls the car off-route only when it is moving, the fix is good, and it has stayed away
+ *   for several seconds;
+ * - learns from the drive so far how much slower than the router's estimate traffic is, and
+ *   scales the remaining time by that.
  */
 class RouteTracker(val route: Route) {
     private val points = route.geometry
     private val cumulative = DoubleArray(points.size)
     private val stepAt: DoubleArray
     private var lastIndex = 0
-    private var offCount = 0
+    private var offSince: Long? = null
+    private var offFixes = 0
+    private var joined = false
+    private var startedAt: Long? = null
+    private var startAlong = 0.0
+    private var pace = 1.0
     val totalM: Double
 
     init {
@@ -174,20 +196,61 @@ class RouteTracker(val route: Route) {
         }
     }
 
-    fun update(pos: LatLon, accuracyM: Double? = null): RouteState {
-        var (index, along, offset) = snap(pos, maxOf(0, lastIndex - 5), minOf(points.size - 2, lastIndex + 300))
+    /** For a route that is being replaced after a reroute: the new one starts on the road the car is on. */
+    fun markJoined() { joined = true }
+
+    fun update(
+        pos: LatLon,
+        accuracyM: Double? = null,
+        speedKmh: Double? = null,
+        headingDeg: Double? = null,
+        timeMillis: Long = System.currentTimeMillis(),
+    ): RouteState {
+        val moving = (speedKmh ?: 0.0) >= 8.0
+        val heading = if (moving) headingDeg else null
+        var (index, along, offset) = snap(pos, maxOf(0, lastIndex - 5), minOf(points.size - 2, lastIndex + 300), heading)
         if (offset > 60) {
-            val wide = snap(pos, 0, points.size - 2)
+            val wide = snap(pos, 0, points.size - 2, heading)
             if (wide.third < offset) { index = wide.first; along = wide.second; offset = wide.third }
         }
         lastIndex = index
-        val limit = maxOf(40.0, (accuracyM ?: 0.0) * 1.5)
-        offCount = if (offset > limit) offCount + 1 else 0
+        val acc = accuracyM ?: 10.0
+        if (!joined && offset <= maxOf(25.0, acc)) joined = true
+
+        // Off route: joined, moving, a usable fix, clearly away from the line, for 5 s and 3 fixes.
+        val limit = maxOf(45.0, acc * 2)
+        val away = joined && moving && acc <= 50 && offset > limit
+        if (away) {
+            if (offSince == null) offSince = timeMillis
+            offFixes++
+        } else {
+            offSince = null
+            offFixes = 0
+        }
+        val offRoute = away && offFixes >= 3 && timeMillis - (offSince ?: timeMillis) >= 5_000
+
         var next = stepAt.indices.firstOrNull { it > 0 && stepAt[it] > along + 5 } ?: (route.steps.size - 1)
         if (next < 0) next = 0
         val toNext = ((stepAt.getOrElse(next) { totalM }) - along).coerceAtLeast(0.0)
         val remaining = (totalM - along).coerceAtLeast(0.0)
-        val remainingS = if (totalM > 0) route.durationS * remaining / totalM else 0.0
+
+        // Pace: actual time for the distance covered so far against the router's time for it.
+        if (joined && startedAt == null) { startedAt = timeMillis; startAlong = along }
+        startedAt?.let { t0 ->
+            val coveredM = along - startAlong
+            val elapsedS = (timeMillis - t0) / 1000.0
+            if (coveredM > 500 && elapsedS > 120 && totalM > 0) {
+                val expectedS = route.durationS * coveredM / totalM
+                val raw = (elapsedS / expectedS).coerceIn(0.8, 4.0)
+                pace += (raw - pace) * 0.05
+            }
+        }
+        val remainingS = if (totalM > 0) route.durationS * remaining / totalM * pace else 0.0
+
+        val segBearing = if (points.size >= 2) bearing(points[index], points[minOf(index + 1, points.size - 1)]) else null
+        val onLine = joined && offset <= maxOf(30.0, acc)
+        val snappedPoint = if (onLine) pointAt(index, along) else null
+        val side = if (remaining < 500) arrivalSide() else null
         return RouteState(
             alongM = along,
             offsetM = offset,
@@ -195,16 +258,50 @@ class RouteTracker(val route: Route) {
             distanceToNextM = toNext,
             remainingM = remaining,
             remainingS = remainingS,
-            offRoute = offCount >= 3,
+            offRoute = offRoute,
             arrived = remaining < 30 && offset < 60,
+            snapped = snappedPoint,
+            routeBearing = segBearing,
+            joined = joined,
+            arrivalSide = side,
+            paceFactor = pace,
         )
     }
 
-    private fun snap(p: LatLon, from: Int, to: Int): Triple<Int, Double, Double> {
+    private fun pointAt(i: Int, along: Double): LatLon {
+        if (points.size < 2) return points.firstOrNull() ?: LatLon(0.0, 0.0)
+        val a = points[i]
+        val b = points[minOf(i + 1, points.size - 1)]
+        val len = cumulative[minOf(i + 1, points.size - 1)] - cumulative[i]
+        val t = if (len > 0) ((along - cumulative[i]) / len).coerceIn(0.0, 1.0) else 0.0
+        return LatLon(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+    }
+
+    /** Which side the destination point sits on, relative to the last stretch of the route (India drives on the left). */
+    private fun arrivalSide(): String? {
+        val dest = route.steps.lastOrNull()?.location ?: return null
+        if (points.size < 2) return null
+        val end = points.last()
+        // Walk back about 40 m to get the direction of travel at the end.
+        var k = points.size - 2
+        while (k > 0 && cumulative.last() - cumulative[k] < 40) k--
+        val a = points[k]
+        val kx = cos(end.lat * PI / 180) * 111_320.0
+        val dx = (end.lon - a.lon) * kx
+        val dy = (end.lat - a.lat) * 110_540.0
+        val px = (dest.lon - a.lon) * kx
+        val py = (dest.lat - a.lat) * 110_540.0
+        val cross = dx * py - dy * px
+        if (kotlin.math.abs(cross) / maxOf(1.0, sqrt(dx * dx + dy * dy)) < 3) return null
+        return if (cross > 0) "left" else "right"
+    }
+
+    private fun snap(p: LatLon, from: Int, to: Int, heading: Double? = null): Triple<Int, Double, Double> {
         if (points.size < 2) return Triple(0, 0.0, if (points.isEmpty()) 0.0 else distanceM(points[0], p))
         var bestI = from
         var bestAlong = 0.0
         var bestD = Double.MAX_VALUE
+        var bestScore = Double.MAX_VALUE
         val kx = cos(p.lat * PI / 180) * 111_320.0
         val ky = 110_540.0
         for (i in from..maxOf(from, to)) {
@@ -221,7 +318,14 @@ class RouteTracker(val route: Route) {
             val cx = ax + t * dx
             val cy = ay + t * dy
             val d = sqrt(cx * cx + cy * cy)
-            if (d < bestD) {
+            // A segment pointing against the car's heading is a worse match (opposite lane, flyover above).
+            val score = if (heading != null && len2 > 1) {
+                val seg = (Math.toDegrees(kotlin.math.atan2(dx, dy)) + 360) % 360
+                val diff = kotlin.math.abs(((seg - heading + 540) % 360) - 180)
+                d + if (diff > 100) 40.0 else if (diff > 60) 15.0 else 0.0
+            } else d
+            if (score < bestScore) {
+                bestScore = score
                 bestD = d
                 bestI = i
                 bestAlong = cumulative[i] + t * (cumulative[i + 1] - cumulative[i])
@@ -232,6 +336,11 @@ class RouteTracker(val route: Route) {
 
     companion object {
         fun distanceM(a: LatLon, b: LatLon): Double = GpsVehicleEstimator.haversineKm(a.lat, a.lon, b.lat, b.lon) * 1000.0
+
+        fun bearing(a: LatLon, b: LatLon): Double {
+            val kx = cos(a.lat * PI / 180)
+            return (Math.toDegrees(kotlin.math.atan2((b.lon - a.lon) * kx, b.lat - a.lat)) + 360) % 360
+        }
     }
 }
 
@@ -242,7 +351,7 @@ class VoiceAnnouncer {
     fun reset() = said.clear()
 
     fun next(route: Route, state: RouteState, speedKmh: Double?): String? {
-        if (state.arrived) return once(route.steps.size - 1, 2, "You have arrived")
+        if (state.arrived) return once(route.steps.size - 1, 2, "You have arrived" + (state.arrivalSide?.let { ". Your destination is on the $it" } ?: ""))
         val step = route.steps.getOrNull(state.nextStep) ?: return null
         val fast = (speedKmh ?: 0.0) > 60
         val far = if (fast) 1_500.0 else 600.0
@@ -250,11 +359,20 @@ class VoiceAnnouncer {
         val now = if (fast) 120.0 else 50.0
         val d = state.distanceToNextM
         return when {
-            d <= now -> once(state.nextStep, 2, step.instruction).also { mark(state.nextStep, 1); mark(state.nextStep, 0) }
-            d <= near -> once(state.nextStep, 1, "In ${Instructions.spokenDistance(d)}, ${lower(step.instruction)}").also { mark(state.nextStep, 0) }
+            d <= now -> once(state.nextStep, 2, step.instruction + then(route, state)).also { mark(state.nextStep, 1); mark(state.nextStep, 0) }
+            d <= near -> once(state.nextStep, 1, "In ${Instructions.spokenDistance(d)}, ${lower(step.instruction)}" + then(route, state)).also { mark(state.nextStep, 0) }
             d <= far && d > near + 100 -> once(state.nextStep, 0, "In ${Instructions.spokenDistance(d)}, ${lower(step.instruction)}")
             else -> null
         }
+    }
+
+    /** ", then turn right" when the following turn comes within 250 m, like the big apps do. */
+    private fun then(route: Route, state: RouteState): String {
+        val after = route.steps.getOrNull(state.nextStep + 1) ?: return ""
+        val gap = route.steps.getOrNull(state.nextStep)?.let { it.distanceM } ?: return ""
+        if (gap > 250 || after.kind == ManeuverKind.STRAIGHT) return ""
+        val text = if (after.kind == ManeuverKind.ARRIVE) "then you will arrive" else "then ${lower(after.instruction)}"
+        return ", $text"
     }
 
     private fun key(step: Int, tier: Int) = step.toLong() * 10 + tier
