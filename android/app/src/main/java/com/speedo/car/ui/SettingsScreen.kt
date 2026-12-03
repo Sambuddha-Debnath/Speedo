@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.speedo.car.BuildConfig
 import com.speedo.car.Controls
 import com.speedo.car.Diagnostics
+import com.speedo.car.LogFiles
 import com.speedo.car.GlanceState
 import com.speedo.car.Health
 import com.speedo.car.Launcher
@@ -482,6 +483,10 @@ private fun ColumnScope.AboutSection(state: GlanceState, onRequestPermissions: (
     SelfTestPanel()
     SetRow("Permissions", "Bluetooth, location and notifications") { ActionChip("Grant", onRequestPermissions) }
     SetRow("Phone temperature", "Now ${state.batteryTempC?.let { "%.0f °C".format(it) } ?: "–"}. Speedo dims the screen above ${HOT_C.toInt()} °C.") {}
+    var saved by remember { mutableStateOf<String?>(null) }
+    SetRow("Log files", saved ?: "${LogFiles.APP} and ${LogFiles.TEST}, kept up to date in ${LogFiles.where}") {
+        ActionChip("Save now") { LogFiles.saveNow { saved = it } }
+    }
     SetRow("Diagnostics report", "Share the link log and settings when something misbehaves") { ActionChip("Share") { Diagnostics.share(c) } }
     SetRow("App info", null) { ActionChip("Open") { Launcher.openAppSettings(c) } }
     Text(NOTICES, color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(6.dp))

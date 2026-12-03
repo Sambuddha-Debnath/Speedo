@@ -99,6 +99,7 @@ object SelfTest {
                 running = false
                 finishedAt = SimpleDateFormat("d MMM HH:mm", Locale.US).format(Date())
                 Glance.log("Self-test finished: ${count(Status.PASS)} passed, ${count(Status.FAIL)} failed, ${count(Status.WARN)} warnings")
+                LogFiles.saveTest(report())
             }
         }
     }

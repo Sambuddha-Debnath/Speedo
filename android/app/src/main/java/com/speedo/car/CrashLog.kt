@@ -21,6 +21,7 @@ object CrashLog {
                 val trace = StringWriter().also { e.printStackTrace(PrintWriter(it)) }.toString()
                 val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
                 file(app).writeText("Speedo ${BuildConfig.VERSION_NAME} crashed at $time on thread ${thread.name}\n\n$trace")
+                LogFiles.crash("on thread ${thread.name}\n$trace")
             }
             previous?.uncaughtException(thread, e)
         }

@@ -12,6 +12,7 @@ class SpeedoApp : Application() {
         super.onCreate()
         Controls.app = this
         CrashLog.install(this)
+        LogFiles.init(this)
         MapLibre.getInstance(this)
         // Drop places saved from a wrong match on another continent.
         val places = Prefs.places(this).let { p -> p.copy(recents = p.recents.filter { Here.kmTo(it.lat, it.lon) < Here.MAX_TRIP_KM }) }

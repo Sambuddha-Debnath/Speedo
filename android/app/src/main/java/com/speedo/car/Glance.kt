@@ -87,6 +87,7 @@ object Glance {
         Log.i("Speedo", message)
         val line = "${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())}  $message"
         _log.update { (listOf(line) + it).take(300) }
+        LogFiles.line(message)
     }
 
     fun clearBanner(uid: Long) = update { if (it.banner?.uid == uid) it.copy(banner = null) else it }
