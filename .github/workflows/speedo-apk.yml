@@ -61,6 +61,9 @@ jobs:
         run: |
           # Turn compiler errors and failed tests into annotations, readable without the log.
           lines=$(grep -E '^e: |error:|FAILED|What went wrong|^> |Exception|expected:' build.log | grep -v '^> Task' | head -80 || true)
+          # Native (CMake) errors: the useful part is in the .cxx logs, not the Gradle output.
+          cxx=$( (grep -h -A12 'CMake Error' build.log; find llm stt -path '*.cxx*' \( -name '*stderr*' -o -name 'CMakeError.log' \) -exec grep -h -B2 -A12 -iE 'cmake error|error:' {} + ) 2>/dev/null | head -60 || true)
+          if [ -n "$cxx" ]; then lines=$(printf '%s\n--- native ---\n%s' "$cxx" "$lines"); fi
           if [ -z "$lines" ]; then lines=$(tail -60 build.log); fi
           msg=$(printf '%s\n' "$lines" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
           echo "::error title=Speedo APK build failed::${msg}"
