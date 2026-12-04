@@ -161,8 +161,8 @@ class MainActivity : Activity() {
     }
 
     private fun startProbe(d: BluetoothDevice, le: Boolean) {
+        if (probe?.isAlive == true) { status("Already running: tap Stop first"); return }
         stopScan()
-        probe?.finish()
         liveView.text = ""
         probe = Probe(
             this, d, le, log,

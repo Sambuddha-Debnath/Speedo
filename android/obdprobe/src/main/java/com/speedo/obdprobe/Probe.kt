@@ -53,6 +53,7 @@ class Probe(
         log.line("===== OBD probe ${BuildConfig.VERSION_NAME} on ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} =====")
         log.line("Adapter: $name (${device.address}), Bluetooth type ${typeName(device.type)}, bonded=${device.bondState == BluetoothDevice.BOND_BONDED}")
         var attempt = 0
+        var explained = false
         while (running && attempt < 3) {
             attempt++
             try {
@@ -61,6 +62,9 @@ class Probe(
                 note("Connected over ${transport!!.kind}")
                 session()
             } catch (e: InterruptedException) {
+                break
+            } catch (e: StopProbe) {
+                explained = true
                 break
             } catch (e: Exception) {
                 if (!running) break
@@ -71,7 +75,10 @@ class Probe(
             }
             if (running) runCatching { Thread.sleep(3_000) }
         }
-        note(if (running) "Gave up after 3 tries. Check the adapter's light and that the ignition is on." else "Stopped.")
+        when {
+            !running -> note("Stopped.")
+            attempt >= 3 && !explained -> note("Gave up after 3 tries. Check the adapter's light and that the ignition is on.")
+        }
         log.export()
     }
 
@@ -86,16 +93,13 @@ class Probe(
         val volts = Elm327.voltage(ask("ATRV"))
         log.line("Adapter says: $id, ${volts?.let { "%.1f V at the port".format(Locale.US, it) } ?: "no voltage"}")
 
-        // 2. Find the car's protocol. The first request can take ~10 s while it searches.
-        note("Talking to the car (can take 10 s)…")
-        val first = ask("0100", 15_000)
-        if (Elm327.isError(first) && Elm327.payload(first, 0x00) == null) {
-            note("The car didn't answer (${first.trim()}). Is the ignition on?")
-            throw IOException("car not answering: ${first.trim()}")
-        }
+        // 2. Find the car's protocol. Cheap "v2.1" clones often fail the automatic search,
+        // so if it fails, try every protocol by hand with the longest timeout.
+        val first = findProtocol() ?: throw StopProbe()
         val protocol = Elm327.protocolName(ask("ATDPN"))
         val can = ask("ATDP").uppercase().contains("CAN") || protocol?.contains("CAN") == true
         log.line("Protocol: ${protocol ?: "unknown"}")
+        note("Car found: ${protocol ?: "unknown protocol"}")
 
         // 3. Which mode 01 PIDs does it support?
         val supported = mutableSetOf<Int>()
@@ -145,6 +149,45 @@ class Probe(
             if (errors > 30) throw IOException("the car stopped answering (ignition off?)")
             round++
         }
+    }
+
+    /** The car stopped the run for a reason already explained; don't retry. */
+    class StopProbe : Exception()
+
+    /** Returns the 0100 reply once some protocol gets an answer, or null after trying them all. */
+    private fun findProtocol(): String? {
+        note("Talking to the car (automatic search, up to 15 s)…")
+        val auto = ask("0100", 15_000)
+        if (Elm327.payload(auto, 0x00) != null) return auto
+        log.line("Automatic search failed: ${auto.replace("\r", " ").trim()}. Trying each protocol by hand.")
+        ask("ATST FF") // longest wait for each answer
+        ask("ATAT0")
+        val tries = listOf(
+            "6" to "CAN 11-bit 500k", "8" to "CAN 11-bit 250k", "7" to "CAN 29-bit 500k", "9" to "CAN 29-bit 250k",
+            "5" to "KWP fast", "4" to "KWP 5-baud", "3" to "ISO 9141-2", "1" to "J1850 PWM", "2" to "J1850 VPW",
+        )
+        for ((code, name) in tries) {
+            if (!running) return null
+            note("Trying $name…")
+            ask("ATSP$code")
+            if (code == "5" || code == "4") ask("ATFI", 6_000) // wake the K-line explicitly
+            var reply = ask("0100", 8_000)
+            if (Elm327.payload(reply, 0x00) == null && code == "6") {
+                // Is there any CAN traffic at all at 500k? Listen for 3 s.
+                val heard = ask("ATMA", 3_000)
+                val stop = ask("X", 2_000) // any character stops the monitor
+                val frames = (heard + stop).split('\r', '\n').count { Regex("^[0-9A-F ]{6,}$").matches(it.trim()) }
+                log.line("CAN 500k listen: $frames frames heard")
+                reply = ask("0100", 8_000)
+            }
+            if (Elm327.payload(reply, 0x00) != null) {
+                log.line("Found the car on $name")
+                return reply
+            }
+        }
+        ask("ATSP0")
+        note("No protocol answered. Start the engine (not just ignition) and try again; if it still fails, the adapter may be a bad clone.")
+        return null
     }
 
     private fun typeName(t: Int) = when (t) {
