@@ -342,7 +342,8 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         SvgIcon(Icon.PIN_PLUS, Palette.text, 18.dp)
-                        Text("Save this spot", color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        // Short when the trip and destination chips need the room.
+                        if (ahead == null) Text("Save this spot", color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
                 }
             }

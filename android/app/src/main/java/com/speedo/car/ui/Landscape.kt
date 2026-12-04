@@ -1,13 +1,8 @@
 package com.speedo.car.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,6 +21,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,9 +154,18 @@ fun Landscape(
         slide.animateTo(0f, tween(1_200, easing = LinearOutSlowInEasing))
     }
     val tilt by animateFloatAsState(((gradePct ?: 0.0) * 1.6).coerceIn(-25.0, 25.0).toFloat(), tween(800), label = "grade")
-    val loop = rememberInfiniteTransition(label = "sky")
-    val drift by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(60_000, easing = LinearEasing), RepeatMode.Restart), label = "clouds")
-    val rain by loop.animateFloat(0f, 1f, infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Restart), label = "rain")
+    // Clouds and rain move on a slow tick (1 s, or 12 frames a second while raining) rather than
+    // every frame, so the scene doesn't keep the phone's GPU busy and warm.
+    val wet = weather?.sky?.wet == true
+    var tick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(wet) {
+        while (true) {
+            delay(if (wet) 83L else 1_000L)
+            tick++
+        }
+    }
+    val drift = ((tick * (if (wet) 0.083f else 1f)) % 90f) / 90f
+    val rain = if (wet) (tick % 9) / 9f else 0f
     val now = System.currentTimeMillis()
     // Where the sun is: 0 at sunrise, 1 at sunset; outside that it's night.
     val rise = weather?.sunrise
@@ -199,7 +206,7 @@ fun Landscape(
         val cloudColor = if (night) Color(0xFF2C3846) else Color.White.copy(alpha = 0.92f)
         for (i in 0 until clouds) {
             val baseX = (0.15f + i * 0.27f + drift) % 1.2f - 0.1f
-            cloud(Offset(w * baseX, h * (0.2f + (i % 2) * 0.11f)), h * (0.07f + (i % 3) * 0.015f), cloudColor)
+            cloud(Offset(w * baseX, h * (0.13f + (i % 2) * 0.08f)), h * (0.055f + (i % 3) * 0.012f), cloudColor)
         }
 
         ridge(w, h, listOf(0f to 0.6f, 0.12f to 0.5f, 0.24f to 0.56f, 0.38f to 0.42f, 0.52f to 0.53f, 0.66f to 0.4f, 0.8f to 0.52f, 0.92f to 0.45f, 1f to 0.5f), if (night) Color(0xFF1C242E) else lerp(Color(0xFFA9C8B8), Color(0xFFAAB4BA), grey))
@@ -208,7 +215,13 @@ fun Landscape(
         // ---- the road: driven part (left of the car) and road ahead (right) ----
         val navigating = ahead != null && ahead.alts.size >= 3
         val carX = w * if (navigating) 0.42f else 0.72f
-        val driven = profile.takeLast(60)
+        // A short moving average: 50 m GPS/terrain points zigzag, the road shouldn't.
+        val raw = profile.takeLast(64)
+        val driven = raw.indices.map { i ->
+            val from = maxOf(0, i - 2)
+            val to = minOf(raw.size - 1, i + 2)
+            raw[i].first to (from..to).sumOf { raw[it].second } / (to - from + 1)
+        }.drop(minOf(4, maxOf(0, raw.size - 60)))
         val behindM = if (driven.size >= 2) ((driven.last().first - driven.first().first) * 1000).coerceAtLeast(300.0) else 1_000.0
         val pxPerM = carX / behindM
         val aheadPts: List<Pair<Double, Double>> = if (navigating) {
