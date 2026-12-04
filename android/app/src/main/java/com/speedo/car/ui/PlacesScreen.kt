@@ -409,7 +409,7 @@ private fun PlacesOverview(state: GlanceState, trips: List<TripSummary>, found: 
     val saved = listOfNotNull(p.home, p.work).map { LatLon(it.lat, it.lon) } + p.favourites.map { LatLon(it.lat, it.lon) }
     // Frame the places (and where you are); the old drive is context, not a reason to zoom out.
     val frame = (saved + found.map { it.at } + listOfNotNull(here)).ifEmpty { track.map { LatLon(it.lat, it.lon) } }
-    BaseMap(frame, c.dark, modifier, pad = 56f) { fit ->
+    BaseMap(frame, c.dark, modifier, pad = 84f) { fit ->
         Canvas(Modifier.fillMaxSize()) {
             if (fit == null) return@Canvas
             fun pt(q: LatLon) = fit.pt(q)
