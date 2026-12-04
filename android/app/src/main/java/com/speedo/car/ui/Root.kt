@@ -107,7 +107,7 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
             val call = state.call
             val banner = state.banner?.takeIf { IphoneSetup.allowed(it) }
             androidx.compose.runtime.LaunchedEffect(banner?.uid) {
-                if (banner != null && IphoneSetup.messageMode == "Read aloud") com.speedo.car.Controls.readAloud(banner)
+                if (banner != null && IphoneSetup.messageMode == "Read aloud") com.speedo.car.ai.Assistant.readIncoming(banner) { com.speedo.car.Controls.readAloud(banner) }
             }
             if (Ui.screen == Screen.HOME) {
                 // Home shows calls and messages in its dash, never over the map.
@@ -134,6 +134,7 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
                     Text(n.text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
+            AssistantOverlay(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp))
             state.batteryTempC?.takeIf { it >= HOT_C }?.let {
                 Text(
                     "Phone is hot (${it.toInt()} °C): screen dimmed. Shade it or point the AC vent at it.",

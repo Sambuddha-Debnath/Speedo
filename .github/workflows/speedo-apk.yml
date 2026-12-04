@@ -33,6 +33,17 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Check model download links
+        continue-on-error: true
+        run: |
+          # The phone downloads the assistant's models from these links; warn here if one moved.
+          grep -oE 'https://huggingface\.co/[^"]+' app/src/main/java/com/speedo/car/ai/ModelStore.kt | while read -r url; do
+            code=$(curl -s -o /dev/null -I -L --max-time 30 -w '%{http_code}' "$url" || echo 000)
+            size=$(curl -s -I -L --max-time 30 "$url" | grep -i '^content-length' | tail -1 | tr -dc 0-9)
+            if [ "$code" = "200" ]; then echo "::notice title=Model link OK::$url ($((${size:-0} / 1048576)) MB)"
+            else echo "::warning title=Model link broken ($code)::$url"; fi
+          done
+
       - name: Unit tests and APK
         run: |
           chmod +x gradlew

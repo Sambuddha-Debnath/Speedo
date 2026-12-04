@@ -59,6 +59,10 @@ object AudioRoutes {
     var mic by mutableStateOf(AUTO)
     var wakeOnCar by mutableStateOf(true)
     var micLevel by mutableStateOf<Float?>(null)
+    /** What the last mic test found, in words. */
+    var micResult by mutableStateOf<String?>(null)
+    /** Bumped when an audio device is plugged in or removed, so device lists re-read. */
+    var devicesVersion by mutableStateOf(0)
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
@@ -76,6 +80,21 @@ object AudioRoutes {
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
         }
         ContextCompat.registerReceiver(app, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        // USB mic receivers (like a 2.4 GHz clip mic's dongle) and wired headsets come and go.
+        runCatching {
+            am?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+                    added.filter { it.isSource && it.type in micTypes && it.type != AudioDeviceInfo.TYPE_BUILTIN_MIC }
+                        .forEach { Glance.log("Mic plugged in: ${label(it)}") }
+                    devicesVersion++
+                }
+                override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) {
+                    removed.filter { it.isSource && it.type in micTypes && it.type != AudioDeviceInfo.TYPE_BUILTIN_MIC }
+                        .forEach { Glance.log("Mic removed: ${label(it)}") }
+                    devicesVersion++
+                }
+            }, main)
+        }
         runCatching {
             app.getSystemService(BluetoothManager::class.java)?.adapter?.getProfileProxy(app, object : BluetoothProfile.ServiceListener {
                 override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
@@ -168,6 +187,63 @@ object AudioRoutes {
     private fun chosenOutput(): AudioDeviceInfo? = if (speaker == AUTO) null else outputs().firstOrNull { label(it) == speaker }
     private fun chosenInput(): AudioDeviceInfo? = if (mic == AUTO) null else inputs().firstOrNull { label(it) == mic }
 
+    private val usbTypes = setOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)
+
+    /** True when a USB mic (a receiver on the USB-C port) is plugged in and seen by Android. */
+    fun usbMicPresent(): Boolean = inputs().any { it.type in usbTypes }
+
+    /**
+     * The mic Speedo listens on: the one chosen in Settings; on Automatic, a USB mic first
+     * (a clip mic's receiver), then a wired headset, else Android's default (the phone's mic).
+     */
+    fun listenInput(): AudioDeviceInfo? = chosenInput() ?: if (mic == AUTO) {
+        inputs().firstOrNull { it.type in usbTypes } ?: inputs().firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+    } else null
+
+    /** Name of the mic Speedo will listen on, for screens and logs. */
+    fun listenLabel(): String = listenInput()?.let(::label) ?: "Phone mic"
+
+    /**
+     * A started 16 kHz mono recorder on [listenInput]. USB and wired mics record with the plain
+     * MIC source (call processing can pull the phone's own mic back in); Bluetooth mics need SCO.
+     * Call [closeRecorder] after.
+     */
+    fun openRecorder(rate: Int = 16_000): AudioRecord {
+        val input = listenInput()
+        val sco = input?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+        @Suppress("DEPRECATION")
+        if (sco) { am?.mode = AudioManager.MODE_IN_COMMUNICATION; am?.startBluetoothSco(); am?.isBluetoothScoOn = true; Thread.sleep(1_500) }
+        val source = when {
+            sco -> MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            input == null || input.type == AudioDeviceInfo.TYPE_BUILTIN_MIC -> MediaRecorder.AudioSource.VOICE_RECOGNITION
+            else -> MediaRecorder.AudioSource.MIC
+        }
+        val size = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096) * 2
+        val rec = AudioRecord(source, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); closeSco(sco); error("The mic couldn't start (is another app using it?)") }
+        input?.let { rec.setPreferredDevice(it) }
+        rec.startRecording()
+        scoOpen = sco
+        return rec
+    }
+
+    @Volatile private var scoOpen = false
+
+    fun closeRecorder(rec: AudioRecord) {
+        runCatching { rec.stop() }
+        rec.release()
+        closeSco(scoOpen)
+        scoOpen = false
+    }
+
+    private fun closeSco(sco: Boolean) {
+        @Suppress("DEPRECATION")
+        if (sco) { am?.stopBluetoothSco(); am?.isBluetoothScoOn = false; am?.mode = AudioManager.MODE_NORMAL }
+    }
+
+    /** The device the recorder actually ended up on (Android may ignore the preferred one). */
+    fun routedLabel(rec: AudioRecord): String = rec.routedDevice?.let(::label) ?: "unknown"
+
     /** True when Speedo should route its own sounds itself (a specific speaker that is present now). */
     fun routed(): Boolean = chosenOutput() != null
 
@@ -225,43 +301,46 @@ object AudioRoutes {
 
     @Volatile private var testing = false
 
-    /** Listens for 5 s on the chosen mic and shows the level. Needs the microphone permission. */
+    /** Listens for 5 s on the mic Speedo uses and shows the level, then says what it heard. */
     fun testMic() {
         if (testing) return
         if (ContextCompat.checkSelfPermission(app, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            Glance.log("Mic test needs the microphone permission (Settings → About → Permissions)")
+            micResult = "Speedo needs the microphone permission first"
+            Glance.log("Mic test needs the microphone permission")
             return
         }
         testing = true
-        val input = chosenInput()
+        micResult = "Listening on ${listenLabel()}… say something"
         io.execute {
-            val usesSco = input?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            var peak = 0f
+            var routed = "unknown"
             try {
-                @Suppress("DEPRECATION")
-                if (usesSco) { am?.mode = AudioManager.MODE_IN_COMMUNICATION; am?.startBluetoothSco(); am?.isBluetoothScoOn = true; Thread.sleep(1_500) }
-                val rate = 16_000
-                val size = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(2048)
-                val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
-                input?.let { rec.setPreferredDevice(it) }
-                rec.startRecording()
-                val buf = ShortArray(size / 2)
+                val rec = openRecorder()
+                routed = routedLabel(rec)
+                val buf = ShortArray(1600)
                 val end = System.currentTimeMillis() + 5_000
                 while (System.currentTimeMillis() < end) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n > 0) {
-                        var peak = 0
-                        for (i in 0 until n) peak = maxOf(peak, abs(buf[i].toInt()))
-                        val level = (peak / 32768f).coerceIn(0f, 1f)
+                        var p = 0
+                        for (i in 0 until n) p = maxOf(p, abs(buf[i].toInt()))
+                        val level = (p / 32768f).coerceIn(0f, 1f)
+                        peak = maxOf(peak, level)
                         main.post { micLevel = level }
                     }
                 }
-                rec.stop()
-                rec.release()
+                closeRecorder(rec)
+                val result = when {
+                    peak >= 0.08f -> "Heard you on $routed (loudest ${(peak * 100).toInt()}%). The mic works."
+                    peak >= 0.01f -> "Only a faint sound on $routed (${(peak * 100).toInt()}%). Move the mic closer or check it isn't paused (blue light)."
+                    else -> "Silence on $routed. " + if (!usbMicPresent()) "The USB receiver isn't seen: turn on OTG (Settings, Additional settings, OTG connection) and re-plug it." else "Check the clip mic is on and paired (steady green light)."
+                }
+                Glance.log("Mic test: $result")
+                main.post { micResult = result }
             } catch (e: Exception) {
                 Glance.log("Mic test failed: ${e.message}")
+                main.post { micResult = "Mic test failed: ${e.message}" }
             } finally {
-                @Suppress("DEPRECATION")
-                if (usesSco) { am?.stopBluetoothSco(); am?.isBluetoothScoOn = false; am?.mode = AudioManager.MODE_NORMAL }
                 testing = false
                 main.post { micLevel = null }
             }

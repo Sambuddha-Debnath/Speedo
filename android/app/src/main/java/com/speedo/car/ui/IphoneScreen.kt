@@ -182,6 +182,7 @@ fun IphoneScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
                 }
                 BigButton("Set up and QR", Modifier.weight(1f), on = current == "setup") { page = if (current == "setup") "music" else "setup" }
                 BigButton("Link log", Modifier.weight(0.8f), on = current == "log") { page = if (current == "log") "music" else "log" }
+                if (com.speedo.car.ai.AiSetup.enabled) BigButton("Ask Speedo", Modifier.weight(0.8f)) { com.speedo.car.ai.Assistant.toggle() }
             }
         }
     }

@@ -25,6 +25,8 @@ class SpeedoApp : Application() {
         }.onFailure { Glance.log("Map cache size not set: ${it.message}") }
         com.speedo.car.ui.loadAllSetup(this)
         com.speedo.car.audio.AudioRoutes.init(this)
+        com.speedo.car.ai.AiSetup.load(this)
+        com.speedo.car.ai.Assistant.init(this)
         Health.applyLook(this)
         Health.start(this)
         Trips.init(this)

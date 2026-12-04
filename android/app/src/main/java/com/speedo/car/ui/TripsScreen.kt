@@ -1,5 +1,6 @@
 package com.speedo.car.ui
 
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -364,6 +365,8 @@ private fun TripDetail(t: TripSummary, i: TripInsight?, all: List<TripSummary>, 
     val samples = rememberTrack(t.id)
     var cursorAt by remember(t.id) { mutableStateOf<Long?>(i?.hardBrakes?.firstOrNull()?.timeMillis) }
     var menu by remember(t.id) { mutableStateOf(false) }
+    var story by remember(t.id) { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = LocalContext.current
     val name = tripName(t, i, state)
     val total = i?.totalMin ?: t.movingMin
@@ -448,12 +451,37 @@ private fun TripDetail(t: TripSummary, i: TripInsight?, all: List<TripSummary>, 
                     ) {
                         val parked = (state.vehicle.speedKmh ?: 0.0) < 5
                         if (!parked) Text("When parked", color = Palette.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
+                        if (com.speedo.car.ai.AiSetup.enabled && com.speedo.car.ai.Assistant.languageReady()) {
+                            MenuItem("Tell me about this drive", parked) {
+                                menu = false; story = "Writing…"
+                                val facts = listOfNotNull(
+                                    "Trip: $name, ${SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date(t.startMillis))} ${clock(t.startMillis)} to ${clock(t.endMillis)}",
+                                    "Distance: ${"%.1f".format(Locale.US, t.distanceKm)} km in ${total.roundToInt()} min",
+                                    i?.let { "Time crawling in traffic: ${it.trafficMin.roundToInt()} min" },
+                                    "Hard brakes: ${i?.hardBrakes?.size ?: 0}",
+                                    "Top speed: ${(i?.topKmh ?: t.maxKmh).roundToInt()} km/h",
+                                    t.safety?.let { "Smoothness score: $it out of 100" },
+                                    i?.let { a -> if (a.altMin != null && a.altMax != null) "Altitude from ${a.altMin!!.roundToInt()} to ${a.altMax!!.roundToInt()} m" else null },
+                                ).joinToString("\n")
+                                scope.launch {
+                                    story = com.speedo.car.ai.Assistant.write(
+                                        "Describe this drive in two or three sentences, then give one practical tip for next time. Be kind and specific.", facts, 140,
+                                    ) ?: "The language model isn't ready. Download it in Settings, Assistant."
+                                }
+                            }
+                        }
                         MenuItem("Share as GPX", parked) { menu = false; Trips.share(context, t, "gpx") }
                         MenuItem("Share as CSV", parked) { menu = false; Trips.share(context, t, "csv") }
                         MenuItem("Share, places blurred", parked) { menu = false; Trips.share(context, t, "csv-blurred") }
                         MenuItem("Delete trip", parked, Palette.bad) { menu = false; Trips.delete(t.id); TripsUi.openId = null }
                     }
                 }
+            }
+            story?.let {
+                Text(
+                    it, color = Palette.text, fontSize = 15.sp, maxLines = 5, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.panel).clickable { story = null }.padding(12.dp),
+                )
             }
             SpeedGraph(samples, cursor, Modifier.fillMaxWidth().height(118.dp)) { cursorAt = it }
         }

@@ -23,6 +23,8 @@ import java.util.concurrent.Executors
 object LogFiles {
     const val APP = "Speedo-app-log.txt"
     const val TEST = "Speedo-test-log.txt"
+    /** The voice assistant's log: what it heard, what it did, what it said, and how long it took. */
+    const val AI = "Speedo-ai-log.txt"
     const val FOLDER = "Download/Speedo"
     private const val MAX_BYTES = 2L * 1024 * 1024
 
@@ -31,6 +33,7 @@ object LogFiles {
     private var app: Context? = null
     private val pending = mutableListOf<String>()
     @Volatile private var appDirty = false
+    @Volatile private var aiDirty = false
     private val stamp get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
     fun init(context: Context) {
@@ -55,6 +58,12 @@ object LogFiles {
             return
         }
         io.execute { append(APP, text + "\n") }
+    }
+
+    /** One assistant event, kept in its own file next to the app log. */
+    fun ai(message: String) {
+        if (app == null) return
+        io.execute { append(AI, "$stamp  $message\n"); aiDirty = true }
     }
 
     /** A self-test finished: add its report to the test log and copy it out now. */
@@ -91,6 +100,7 @@ object LogFiles {
             io.execute {
                 append(APP, "$stamp  ${stateLine()}\n")
                 if (appDirty) export(c, APP)
+                if (aiDirty) { aiDirty = false; export(c, AI) }
             }
             main.postDelayed(this, untilNextMinute())
         }

@@ -30,6 +30,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +73,7 @@ enum class SettingsSection(val title: String, val keywords: String) {
     TRIPS("Trips", "record hide short gps jumps hard brake traffic colour"),
     PLACES("Places", "home work favourites suggest found sort iphone"),
     IPHONE("Phone", "iphone calls messages notifications apps quiet battery pair connection spoken"),
+    ASSISTANT("Assistant", "ai voice assistant talk ask mic model download language speech whisper qwen summarise offline"),
     ABOUT("Help and self-test", "version diagnostics permissions licences self test log"),
 }
 
@@ -79,6 +82,7 @@ enum class SettingsGroup(val title: String, val sections: List<SettingsSection>)
     LOOK("Screen and look", listOf(SettingsSection.DISPLAY, SettingsSection.STARTUP)),
     DRIVING("Driving and alerts", listOf(SettingsSection.ALERTS, SettingsSection.OBD)),
     SOUND("Navigation and sound", listOf(SettingsSection.VOICE)),
+    ASSISTANT("Assistant", listOf(SettingsSection.ASSISTANT)),
     TABS("Tabs", listOf(SettingsSection.HOME, SettingsSection.LOCATION, SettingsSection.TRIPS, SettingsSection.PLACES)),
     PHONE("Phone", listOf(SettingsSection.IPHONE)),
     HELP("Help and self-test", listOf(SettingsSection.ABOUT));
@@ -146,6 +150,7 @@ fun SettingsScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
                     SettingsSection.TRIPS -> TripsSection(state)
                     SettingsSection.PLACES -> PlacesSection(state)
                     SettingsSection.IPHONE -> IphoneSection(state)
+                    SettingsSection.ASSISTANT -> AssistantSection()
                     SettingsSection.OBD -> ObdSection(state)
                     SettingsSection.ABOUT -> AboutSection(state, onRequestPermissions)
                 }
@@ -189,6 +194,7 @@ private fun summary(s: SettingsSection, state: GlanceState): String = when (s) {
         (if (state.places.favourites.isNotEmpty()) " +${state.places.favourites.size}" else "")
     SettingsSection.IPHONE -> if (state.link.phase == LinkPhase.CONNECTED) "Connected" else "Not connected"
     SettingsSection.OBD -> "${ObdSetup.pages.size} pages"
+    SettingsSection.ASSISTANT -> com.speedo.car.ai.Assistant.summary()
     SettingsSection.ABOUT -> "Version ${BuildConfig.VERSION_NAME}"
 }
 
@@ -373,6 +379,7 @@ private fun AudioRows() {
     val c = LocalContext.current
     val routes = com.speedo.car.audio.AudioRoutes
     var tick by remember { mutableStateOf(0) } // re-reads the device lists when a menu opens
+    val plugged = routes.devicesVersion // and when a mic or speaker is plugged in or removed
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) routes.testMic() }
     PickRow(
         "Car Bluetooth",
@@ -385,10 +392,10 @@ private fun AudioRows() {
         routes.carName ?: "None",
     ) { routes.chooseCar(it.takeIf { n -> n != "None" }) }
     ToggleRow("Open Speedo when the car connects", null, routes.wakeOnCar) { routes.wakeOnCar = it; routes.save() }
-    PickRow("Speaker", "Voice directions, chimes and read-aloud messages. Calls and music stay on the iPhone.", routes.speakerChoices().also { tick }, routes.speaker) {
+    PickRow("Speaker", "Voice directions, chimes and read-aloud messages. Calls and music stay on the iPhone.", routes.speakerChoices().also { tick; plugged }, routes.speaker) {
         routes.speaker = it; routes.save()
     }
-    PickRow("Mic", "For Speedo's listening features", routes.micChoices().also { tick }, routes.mic) { routes.mic = it; routes.save() }
+    PickRow("Mic", "For Speedo's listening features", routes.micChoices().also { tick; plugged }, routes.mic) { routes.mic = it; routes.save() }
     SetRow("Test", routes.micLevel?.let { "Mic level ${"▮".repeat((it * 12).toInt().coerceAtLeast(1))}" } ?: "Plays a chime on the speaker, then listens on the mic for 5 s") {
         ActionChip("Sound") { routes.chime() }
         Spacer(Modifier.width(8.dp))
@@ -396,6 +403,14 @@ private fun AudioRows() {
             if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) routes.testMic()
             else mic.launch(android.Manifest.permission.RECORD_AUDIO)
         }
+    }
+    routes.micResult?.let { SetRow("Mic test", it) {} }
+    if (remember(plugged) { !routes.usbMicPresent() }) {
+        SetRow(
+            "Wireless clip mic not found",
+            "Plug its USB-C receiver into this phone, then turn on OTG: phone Settings, Additional settings, OTG connection (realme turns it off after 10 minutes unused). " +
+                "On the mic, the blue light means paused: press its switch key once.",
+        ) {}
     }
     SetRow("Pair a new device", null) { ActionChip("Bluetooth") { Launcher.openBluetoothSettings(c); tick++ } }
 }
@@ -678,3 +693,93 @@ const val NOTICES = """Speedo Car is free software: GPL-3.0-or-later.
 • Speed limits and cameras: OpenStreetMap via the Overpass API.
 • AndroidX, Jetpack Compose and Kotlin (Apache-2.0).
 • ANCS and AMS are Apple's published Bluetooth accessory services. Speedo does not use CarPlay."""
+
+// ---- assistant -------------------------------------------------------------------------------
+
+/** The on-phone assistant: which models, where they are, and a box to try it without the mic. */
+@Composable
+private fun ColumnScope.AssistantSection() {
+    val c = LocalContext.current
+    val ai = com.speedo.car.ai.AiSetup
+    val store = com.speedo.car.ai.ModelStore
+    val assistant = com.speedo.car.ai.Assistant
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { store.refresh() } }
+    Header("Assistant", "Runs on this phone, no internet or account needed once the models are downloaded", { ai.reset() })
+    ToggleRow("Assistant", "Shows a mic button on Home and Location. Tap it, wait for the beep, then speak.", ai.enabled) { ai.enabled = it; ai.save() }
+    if (!ai.enabled) return
+    val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    if (androidx.core.content.ContextCompat.checkSelfPermission(c, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        SetRow("Microphone permission", "Needed to hear you") { ActionChip("Allow") { micPerm.launch(android.Manifest.permission.RECORD_AUDIO) } }
+    }
+    com.speedo.car.ai.AiEngine.nativeProblem()?.let { SetRow("Couldn't start on this phone", it) {} }
+    ModelGroup(com.speedo.car.ai.AiModel.Kind.SPEECH, "Speech model", "Turns what you say into text")
+    ModelGroup(com.speedo.car.ai.AiModel.Kind.LANGUAGE, "Language model", "Understands requests the quick commands don't cover, and summarises messages")
+    SetRow(
+        "Models folder",
+        "${store.FOLDER} on this phone" + (store.freeGb?.let { " · %.0f GB free".format(it) } ?: "") + " · " + com.speedo.car.ai.AiEngine.loadedText +
+            ". Log: Download/Speedo/${com.speedo.car.LogFiles.AI}",
+    ) { if (com.speedo.car.ai.AiEngine.loadedText != "Nothing loaded") ActionChip("Unload") { kotlinx.coroutines.MainScope().launch { com.speedo.car.ai.AiEngine.unload() } } }
+    ToggleRow("Speak answers", null, ai.speakAnswers) { ai.speakAnswers = it; ai.save() }
+    ToggleRow("Use the language model", "Off: only quick commands like \"take me home\", \"next song\", \"what's my ETA\"", ai.useLanguageModel) { ai.useLanguageModel = it; ai.save() }
+    ToggleRow("Summarise long messages", "When messages are read aloud, long ones are shortened to one sentence first", ai.summariseMessages) { ai.summariseMessages = it; ai.save() }
+    var draft by remember { mutableStateOf("") }
+    SetRow("Try it", assistant.answer.takeIf { it.isNotBlank() }?.let { "Speedo: $it" } ?: "Type what you'd say, for example \"how far to go\" or \"find a petrol pump\"") {
+        BasicTextField(
+            draft, { draft = it }, singleLine = true,
+            textStyle = TextStyle(color = Palette.text, fontSize = 14.sp), cursorBrush = SolidColor(Palette.accent),
+            modifier = Modifier.width(200.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, Palette.line, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 9.dp),
+            decorationBox = { inner -> if (draft.isEmpty()) Text("Ask Speedo", color = Palette.muted, fontSize = 14.sp); inner() },
+        )
+        Spacer(Modifier.width(8.dp))
+        ActionChip("Ask") { if (draft.isNotBlank()) assistant.ask(draft.trim()) }
+        Spacer(Modifier.width(8.dp))
+        ActionChip("Mic") { assistant.toggle() }
+    }
+}
+
+@Composable
+private fun ModelGroup(kind: com.speedo.car.ai.AiModel.Kind, title: String, sub: String) {
+    val ai = com.speedo.car.ai.AiSetup
+    val store = com.speedo.car.ai.ModelStore
+    val lang = kind == com.speedo.car.ai.AiModel.Kind.LANGUAGE
+    val chosen = if (lang) ai.languageModel else ai.speechModel
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { Controls.app.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            ai.useCustom(kind, uri)
+            com.speedo.car.ai.Assistant.onModelsChanged()
+        }
+    }
+    SetRow(title, sub) { ActionChip("Use a file…") { picker.launch(arrayOf("*/*")) } }
+    ai.customName(kind)?.let { name ->
+        val custom = if (lang) ai.CUSTOM_LLM else ai.CUSTOM_STT
+        SetRow("Your file: $name", if (chosen == custom) "In use" else null) {
+            if (chosen != custom) ActionChip("Use") { if (lang) ai.languageModel = custom else ai.speechModel = custom; ai.save(); com.speedo.car.ai.Assistant.onModelsChanged() }
+            Spacer(Modifier.width(8.dp))
+            ActionChip("Forget") { ai.useCustom(kind, null) }
+        }
+    }
+    for (m in com.speedo.car.ai.AiCatalog.models.filter { it.kind == kind }) {
+        val st = store.status[m.id] ?: com.speedo.car.ai.ModelStore.Status(com.speedo.car.ai.ModelStore.Phase.MISSING, 0, m.sizeMb.toLong())
+        val P = com.speedo.car.ai.ModelStore.Phase
+        val line = when (st.phase) {
+            P.READY -> if (chosen == m.id) "In use · ${m.note}" else "Downloaded · ${m.note}"
+            P.DOWNLOADING -> "Downloading ${st.percent}% · ${st.doneMb} of ${st.totalMb} MB"
+            P.PAUSED -> "Paused at ${st.percent}% · ${m.note}"
+            P.FAILED -> "Download failed: ${st.error ?: "unknown"}. Tap Retry."
+            P.MISSING -> m.note
+        }
+        SetRow(m.title, line) {
+            when (st.phase) {
+                P.READY -> {
+                    if (chosen != m.id) { ActionChip("Use") { if (lang) ai.languageModel = m.id else ai.speechModel = m.id; ai.save(); com.speedo.car.ai.Assistant.onModelsChanged() }; Spacer(Modifier.width(8.dp)) }
+                    ActionChip("Delete") { store.delete(m) }
+                }
+                P.DOWNLOADING -> ActionChip("Pause") { store.pause(m) }
+                P.PAUSED -> { ActionChip("Resume") { store.download(m) }; Spacer(Modifier.width(8.dp)); ActionChip("Delete") { store.delete(m) } }
+                P.FAILED -> ActionChip("Retry") { store.download(m) }
+                P.MISSING -> ActionChip("Download") { store.download(m); if (lang) ai.languageModel = m.id else ai.speechModel = m.id; ai.save() }
+            }
+        }
+    }
+}

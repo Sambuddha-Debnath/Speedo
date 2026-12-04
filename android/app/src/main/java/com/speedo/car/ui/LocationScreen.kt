@@ -172,6 +172,12 @@ fun LocationScreen(state: GlanceState) {
 
         // Bottom right: switch the scene; save this spot.
         Row(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (com.speedo.car.ai.AiSetup.enabled) {
+                Box(
+                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(glass).clickable { com.speedo.car.ai.Assistant.toggle() },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon(Icon.MIC, ink, 22.dp) }
+            }
             if (LocationSetup.savePin) {
                 Box(
                     Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(glass)
