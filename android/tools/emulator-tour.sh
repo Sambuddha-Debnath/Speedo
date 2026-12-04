@@ -45,6 +45,9 @@ shot 01d-home-2tiles-circle-ribbontop-day 8
 open --es home tiles4,square,bottom,full --es night night
 shot 01e-home-full-map 6
 open --es home dash
+open --es split half --es screen home
+shot 01f-home-split-half 5
+open --es split third
 
 open --es screen location
 shot 02-location-parked 5
@@ -82,6 +85,9 @@ open --es screen obd
 shot 10-drive-obd 6
 open --es screen location
 shot 11-drive-location 6
+open --es weather rain --es split half --es screen location
+shot 11d-drive-location-rain-half 6
+open --es weather clear --es split third
 open --es loc map --es screen location
 shot 11b-drive-location-map-scene 6
 open --es loc plain --es night day

@@ -202,7 +202,8 @@ class PhoneVehicleSource(private val context: Context) : VehicleSource {
             lon = l.longitude,
             speedKmh = speedKmh,
             headingDeg = bearing,
-            altitudeM = seaLevelAltitude(l),
+            // Terrain height under the car (steady) nudged by GPS height (catches flyovers).
+            altitudeM = com.speedo.core.TerrainMath.blend(seaLevelAltitude(l), com.speedo.car.weather.Outdoors.groundAt(l.latitude, l.longitude)),
             accuracyM = if (l.hasAccuracy()) l.accuracy.toDouble() else null,
         )
         var snap = estimator.feed(sample)

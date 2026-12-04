@@ -98,19 +98,18 @@ object LocationSetup {
  */
 @Composable
 fun LocationScreen(state: GlanceState) {
-    Row(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LocationHeader(state)
-            val nav = state.nav
-            if (nav != null) NavStrip(nav, Modifier.fillMaxWidth()) else TripStrip(state, Modifier.fillMaxWidth())
-            SpeedCard(state, Modifier.fillMaxWidth().weight(1f))
-            Ribbon(state.nowPlaying, state.link)
-        }
-        ScenePanel(state, Modifier.weight(1f).fillMaxHeight().padding(8.dp))
-    }
+    SplitRow("location",
+        left = { m ->
+            Column(m.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LocationHeader(state)
+                val nav = state.nav
+                if (nav != null) NavStrip(nav, Modifier.fillMaxWidth()) else TripStrip(state, Modifier.fillMaxWidth())
+                SpeedCard(state, Modifier.fillMaxWidth().weight(1f))
+                Ribbon(state.nowPlaying, state.link)
+            }
+        },
+        right = { m -> ScenePanel(state, m.padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) },
+    )
 }
 
 @Composable
@@ -252,7 +251,9 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
     val v = state.vehicle
     val night = Palette.colors.dark
     val elevation by Trips.elevation.collectAsState()
-    val peaks by Trips.peaks.collectAsState()
+    val weather by com.speedo.car.weather.Outdoors.weather.collectAsState()
+    val ahead by com.speedo.car.weather.Outdoors.ahead.collectAsState()
+    val aheadShift = ahead?.let { a -> (state.nav?.progress?.alongM ?: a.fromAlongM) - a.fromAlongM } ?: 0.0
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
     Column(modifier.clip(RoundedCornerShape(18.dp)).background(Palette.panel)) {
@@ -263,12 +264,15 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
                     val map = rememberMapHolder()
                     MapPanel(map, state.destination, Modifier.fillMaxSize(), route = state.nav?.route?.geometry, guiding = state.nav != null, night = state.night)
                 }
-                "Terrain" -> Terrain(elevation, night, Modifier.fillMaxSize(), v.gradePct)
+                "Terrain" -> Landscape(elevation, weather, ahead, aheadShift, night, v.gradePct, Modifier.fillMaxSize())
                 else -> Unit
             }
-            val sceneText = if (LocationSetup.scene == "Map") Palette.text else if (night) Color.White else Color(0xFF0E1113)
+            val skyDark = night || weather?.let { w -> val now = System.currentTimeMillis(); w.sunset != null && w.sunrise != null && now !in w.sunrise!!..w.sunset!! } == true
+            val sceneText = if (LocationSetup.scene != "Terrain") Palette.text else if (skyDark) Color.White else Color(0xFF0E1113)
+            val w = weather
+            if (w != null && LocationSetup.scene != "Map") WeatherStrip(w, skyDark, Modifier.align(Alignment.TopStart).fillMaxWidth().padding(10.dp))
             Column(
-                Modifier.align(Alignment.TopStart).padding(16.dp)
+                Modifier.align(Alignment.TopStart).padding(start = 16.dp, end = 16.dp, top = if (w != null && LocationSetup.scene != "Map") 64.dp else 16.dp)
                     .then(if (LocationSetup.scene == "Map") Modifier.clip(RoundedCornerShape(14.dp)).background(Palette.panel.copy(alpha = 0.85f)).padding(10.dp) else Modifier),
             ) {
                 Text("Altitude", color = sceneText.copy(alpha = 0.75f), fontSize = 13.sp)
@@ -276,14 +280,39 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
                     Text(Units.altitude(v.altitudeM), color = sceneText, fontSize = 52.sp, fontWeight = FontWeight.Bold, lineHeight = 52.sp)
                     Text(" " + Units.altitudeUnit, color = sceneText.copy(alpha = 0.75f), fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
                 }
+                val start = elevation.firstOrNull()?.second
+                val alt = v.altitudeM
+                if (start != null && alt != null && elevation.size > 2) {
+                    val d = (alt - start).roundToInt()
+                    Text("${if (d >= 0) "+" else "−"}${abs(d)} m since you set off", color = sceneText.copy(alpha = 0.85f), fontSize = 14.sp)
+                }
                 val g = v.gradePct
                 if (g != null && abs(g) >= LocationSetup.climbPct) {
                     Spacer(Modifier.height(6.dp))
+                    val band = com.speedo.core.TerrainMath.band(g)
                     Text(
-                        "${if (g > 0) "+" else "−"}${abs(g).roundToInt()}% ${if (g > 0) "climbing" else "descending"}",
-                        color = sceneText, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(sceneText.copy(alpha = 0.12f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                        "${if (g > 0) "+" else "−"}${abs(g).roundToInt()}% " + when {
+                            band == com.speedo.core.TerrainMath.Band.STEEP -> if (g > 0) "steep climb" else "steep descent"
+                            g > 0 -> "climbing"
+                            else -> "descending"
+                        },
+                        color = if (band == com.speedo.core.TerrainMath.Band.FLAT) sceneText else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(if (band == com.speedo.core.TerrainMath.Band.FLAT) sceneText.copy(alpha = 0.12f) else gradeColor(g, false))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     )
+                }
+            }
+            val climb = ahead?.climb?.takeIf { it.startM + it.lengthM > aheadShift && it.startM - aheadShift < 3_000 }
+            if (climb != null && LocationSetup.scene == "Terrain") {
+                val inM = (climb.startM - aheadShift).coerceAtLeast(0.0)
+                Column(
+                    Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = if (w != null) 64.dp else 12.dp)
+                        .clip(RoundedCornerShape(12.dp)).background(if (skyDark) Color(0xD9111416) else Color(0xE6FFFFFF))
+                        .border(1.dp, Color(0xFFF5B400), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(if (inM < 50) "Climbing now" else "Climb ahead in ${Units.distance(inM / 1000)} ${Units.distanceUnit}", color = if (skyDark) Color(0xFFF5B400) else Color(0xFF7A5300), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("+${climb.gainM.roundToInt()} m over ${Units.distance(climb.lengthM / 1000)} ${Units.distanceUnit} · up to ${climb.maxGradePct.roundToInt()}%", color = if (skyDark) Color.White else Color(0xFF0E1113), fontSize = 14.sp)
                 }
             }
             Row(
@@ -291,15 +320,18 @@ private fun ScenePanel(state: GlanceState, modifier: Modifier) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val chipBg = if (night) Color(0xCC0F1418) else Color(0xE6FFFFFF)
-                val chipLine = if (night) Color(0x33FFFFFF) else Color(0x220E1113)
+                val chipBg = if (skyDark) Color(0xCC0F1418) else Color(0xE6FFFFFF)
+                val chipLine = if (skyDark) Color(0x33FFFFFF) else Color(0x220E1113)
                 val gps = state.gps
-                if (LocationSetup.showCoords && gps != null) {
+                val a = ahead
+                if (LocationSetup.showCoords && gps != null && a == null) {
                     SceneChip(chipBg, chipLine, String.format(Locale.US, "%.4f° %s, %.4f° %s", abs(gps.lat), if (gps.lat >= 0) "N" else "S", abs(gps.lon), if (gps.lon >= 0) "E" else "W"))
                 }
-                val lo = peaks.altMin
-                val hi = peaks.altMax
-                if (lo != null && hi != null) SceneChip(chipBg, chipLine, "Trip ${lo.roundToInt()} – ${hi.roundToInt()} m")
+                if (elevation.size > 2) {
+                    val (up, down) = remember(elevation.size) { com.speedo.core.TerrainMath.climbDescent(elevation.map { it.second }, 2.0) }
+                    SceneChip(chipBg, chipLine, "This trip ↑ ${up.roundToInt()} m · ↓ ${down.roundToInt()} m")
+                }
+                if (a != null) SceneChip(chipBg, chipLine, "To destination ↑ ${a.upToEndM.roundToInt()} m · ↓ ${a.downToEndM.roundToInt()} m")
                 Spacer(Modifier.weight(1f))
                 if (LocationSetup.savePin) {
                     Row(
@@ -363,95 +395,3 @@ private fun CompassStrip(heading: Double?, letters: Boolean, modifier: Modifier)
 }
 
 private fun HomeSetupCompass(deg: Double) = Tile.compass(deg)
-
-/**
- * Sky, far ridges and, in front, the real climb of this drive (the last few km of altitude), with
- * the car as a dot at its end. Night gets a moon and stars, day a sun.
- */
-@Composable
-private fun Terrain(profile: List<Pair<Double, Double>>, night: Boolean, modifier: Modifier, gradePct: Double? = null) {
-    // Each new 50 m point slides the hill left smoothly, so the climb you've driven scrolls past.
-    val slide = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(profile.size) {
-        slide.snapTo(1f)
-        slide.animateTo(0f, androidx.compose.animation.core.tween(1_200, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
-    }
-    val tilt by androidx.compose.animation.core.animateFloatAsState(
-        ((gradePct ?: 0.0) * 1.6).coerceIn(-25.0, 25.0).toFloat(), androidx.compose.animation.core.tween(800), label = "grade",
-    )
-    Canvas(modifier) {
-        val w = size.width
-        val hgt = size.height
-        val sky = if (night) listOf(Color(0xFF151C24), Color(0xFF243040)) else listOf(Color(0xFFBFDDF5), Color(0xFFEAF4FB))
-        drawRect(Brush.verticalGradient(sky))
-        if (night) {
-            val stars = listOf(0.42f to 0.12f, 0.6f to 0.3f, 0.78f to 0.1f, 0.93f to 0.42f, 0.25f to 0.36f, 0.68f to 0.06f, 0.52f to 0.2f)
-            stars.forEach { (x, y) -> drawCircle(Color.White.copy(alpha = 0.8f), 1.6.dp.toPx(), Offset(w * x, hgt * y)) }
-            val c = Offset(w * 0.84f, hgt * 0.2f)
-            val r = hgt * 0.1f
-            drawCircle(Color(0xFFE9EEF2), r, c)
-            drawCircle(sky[0], r * 0.85f, Offset(c.x + r * 0.45f, c.y - r * 0.25f))
-        } else {
-            val c = Offset(w * 0.84f, hgt * 0.2f)
-            drawCircle(Color(0xFFFFD36A).copy(alpha = 0.35f), hgt * 0.15f, c)
-            drawCircle(Color(0xFFFFC23D), hgt * 0.09f, c)
-        }
-        fun ridge(points: List<Pair<Float, Float>>, color: Color) {
-            val p = Path()
-            p.moveTo(0f, hgt)
-            points.forEach { (x, y) -> p.lineTo(w * x, hgt * y) }
-            p.lineTo(w, hgt)
-            p.close()
-            drawPath(p, color)
-        }
-        ridge(
-            listOf(0f to 0.62f, 0.12f to 0.48f, 0.24f to 0.56f, 0.38f to 0.38f, 0.52f to 0.52f, 0.66f to 0.36f, 0.8f to 0.5f, 0.92f to 0.42f, 1f to 0.5f),
-            if (night) Color(0xFF2B3644) else Color(0xFFA9C3D6),
-        )
-        ridge(
-            listOf(0f to 0.72f, 0.18f to 0.6f, 0.34f to 0.68f, 0.5f to 0.58f, 0.7f to 0.66f, 0.86f to 0.56f, 1f to 0.64f),
-            if (night) Color(0xFF344252) else Color(0xFF8FB09A),
-        )
-        // Front hill: the drive's own altitude (last ~3 km), newest at 78% across, then the road ahead at the current grade.
-        val front = if (night) Color(0xFF3F4F60) else Color(0xFF6E9A72)
-        val trail = if (night) Color(0xFF8FB8FF) else Color(0xFF2E5FA8)
-        val pts = profile.takeLast(60)
-        val carX = w * 0.78f
-        val p = Path()
-        val road = Path()
-        val car: Offset
-        if (pts.size >= 2) {
-            val lo = pts.minOf { it.second }
-            val hi = pts.maxOf { it.second }.let { if (it - lo < 8) lo + 8 else it }
-            fun y(alt: Double) = (hgt * 0.9f - ((alt - lo) / (hi - lo)).toFloat() * hgt * 0.38f)
-            val step = carX / (pts.size - 1)
-            val shift = slide.value * step
-            fun x(i: Int) = step * i + shift
-            p.moveTo(0f, hgt)
-            p.lineTo(0f, y(pts.first().second))
-            pts.forEachIndexed { i, (_, alt) -> p.lineTo(x(i), y(alt)); if (i == 0) road.moveTo(x(i), y(alt)) else road.lineTo(x(i), y(alt)) }
-            val last = y(pts.last().second)
-            val ahead = (w - carX) * kotlin.math.tan(Math.toRadians(tilt.toDouble())).toFloat()
-            p.lineTo(w, last - ahead)
-            p.lineTo(w, hgt)
-            p.close()
-            car = Offset(carX, last)
-        } else {
-            p.moveTo(0f, hgt)
-            p.lineTo(0f, hgt * 0.84f)
-            p.cubicTo(w * 0.3f, hgt * 0.78f, w * 0.6f, hgt * 0.8f, w, hgt * 0.74f)
-            p.lineTo(w, hgt)
-            p.close()
-            car = Offset(carX, hgt * 0.775f)
-        }
-        drawPath(p, front)
-        // The road already driven, drawn as a line that grows with the drive.
-        drawPath(road, trail, style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
-        // The car, tilted to the current grade.
-        rotate(-tilt, car) {
-            drawRoundRect(if (night) Color.White else Color(0xFF0E1113), Offset(car.x - 14.dp.toPx(), car.y - 11.dp.toPx()), androidx.compose.ui.geometry.Size(28.dp.toPx(), 9.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
-            drawCircle(if (night) Color.White else Color(0xFF0E1113), 3.5.dp.toPx(), Offset(car.x - 8.dp.toPx(), car.y - 2.dp.toPx()))
-            drawCircle(if (night) Color.White else Color(0xFF0E1113), 3.5.dp.toPx(), Offset(car.x + 8.dp.toPx(), car.y - 2.dp.toPx()))
-        }
-    }
-}

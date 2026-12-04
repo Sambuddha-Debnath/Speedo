@@ -49,9 +49,6 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Width of the dash column beside the map. */
-private val DASH = 340.dp
-
 /**
  * Home: a dash column (clock, speed and limit, tiles or the next turn, music ribbon) beside a
  * map that nothing covers. Double-tap the map or the turn card for a full-screen map.
@@ -64,10 +61,8 @@ fun HomeScreen(state: GlanceState) {
     LaunchedEffect(HomeSetup.doubleTapMap) { map.onDoubleTap(if (HomeSetup.doubleTapMap) toggleFull else null) }
     LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
 
-    Row(Modifier.fillMaxSize()) {
-        if (!Ui.fullMap) Dash(state, Modifier.width(DASH).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp), toggleFull)
-        Box(
-            Modifier.weight(1f).fillMaxHeight().padding(if (Ui.fullMap) 0.dp else 8.dp)
+    val mapArea: @Composable (Modifier) -> Unit = { m -> Box(
+            (if (Ui.fullMap) m else m.padding(top = 8.dp, bottom = 8.dp, end = 8.dp))
                 .clip(RoundedCornerShape(if (Ui.fullMap) 0.dp else 18.dp)),
         ) {
             val nav = state.nav
@@ -97,8 +92,11 @@ fun HomeScreen(state: GlanceState) {
                 )
             }
             if (HomeSetup.editing) EditPanel(state, Modifier.fillMaxSize())
-        }
-    }
+        } }
+    SplitRow("home", showLeft = !Ui.fullMap,
+        left = { m -> Dash(state, m.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), toggleFull) },
+        right = { m -> mapArea(m) },
+    )
 }
 
 /** The dash column. While navigating it holds the turn and arrival; otherwise the tiles. */

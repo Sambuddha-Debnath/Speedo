@@ -29,6 +29,7 @@ class SpeedoApp : Application() {
         Health.start(this)
         Trips.init(this)
         Controls.fixListeners += { fix -> RoadWatcher.onFix(fix) }
+        Controls.fixListeners += { fix -> com.speedo.car.weather.Outdoors.onFix(fix) }
         Controls.fixListeners += { fix -> Trips.onFix(fix, Glance.state.value.speedLimitKmh) }
         Controls.fixListeners += { fix -> Health.onFix(this, fix) }
         Controls.fixListeners += { fix -> com.speedo.car.ui.AlertSetup.onFix(fix) }
