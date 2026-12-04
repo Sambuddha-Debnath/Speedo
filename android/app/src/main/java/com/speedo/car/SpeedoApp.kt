@@ -32,7 +32,9 @@ class SpeedoApp : Application() {
         Controls.fixListeners += { fix -> com.speedo.car.weather.Outdoors.onFix(fix) }
         Controls.fixListeners += { fix -> Trips.onFix(fix, Glance.state.value.speedLimitKmh) }
         Controls.fixListeners += { fix -> Health.onFix(this, fix) }
+        Controls.fixListeners += { fix -> Power.onFix(this, fix) }
         Controls.fixListeners += { fix -> com.speedo.car.ui.AlertSetup.onFix(fix) }
+        Connections.start()
         Glance.log("Speedo ${BuildConfig.VERSION_NAME} started")
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.speedo.car.Connections
 import com.speedo.car.Controls
 import com.speedo.car.Glance
 import com.speedo.car.GlanceState
@@ -57,7 +58,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** iPhone choices from Settings → iPhone; kept every drive. */
+/** Phone choices from Settings → Phone; kept every drive. */
 object IphoneSetup {
     val messageModes = listOf("Tap to play", "Read aloud")
     val knownApps = listOf("Phone", "WhatsApp", "Messages", "Calendar", "Mail", "Telegram", "Slack", "Teams", "Gmail")
@@ -78,6 +79,7 @@ object IphoneSetup {
         apps = Prefs.str(c, "iphone_apps", "Phone,WhatsApp,Messages,Calendar").split(',').filter { it.isNotBlank() }.toSet()
         quietDrive = Prefs.bool(c, "iphone_quiet", false)
         batteryWarn = Prefs.int(c, "iphone_battery_warn", 20)
+        Connections.speak = Prefs.bool(c, "conn_speak", true)
     }
 
     fun save(c: Context) {
@@ -86,10 +88,11 @@ object IphoneSetup {
         Prefs.setStr(c, "iphone_apps", apps.joinToString(","))
         Prefs.setBool(c, "iphone_quiet", quietDrive)
         Prefs.setInt(c, "iphone_battery_warn", batteryWarn)
+        Prefs.setBool(c, "conn_speak", Connections.speak)
     }
 
     fun reset() {
-        callsOnHome = true; messageMode = "Tap to play"; apps = setOf("Phone", "WhatsApp", "Messages", "Calendar"); quietDrive = false; batteryWarn = 20
+        callsOnHome = true; messageMode = "Tap to play"; apps = setOf("Phone", "WhatsApp", "Messages", "Calendar"); quietDrive = false; batteryWarn = 20; Connections.speak = true
     }
 
     fun sender(n: PhoneNotification) = n.appId + "|" + n.title
@@ -104,103 +107,162 @@ object IphoneSetup {
 }
 
 /**
- * The iPhone tab: what the link gives (calls and messages, music, internet) on the left, and
- * this drive's messages on the right. Text stays hidden while moving; replies stay on the iPhone.
+ * The Phone tab. Left: both phones' batteries, then one big block per link (calls and messages,
+ * music, internet, GPS), each tappable to fix it. Right: music as a block with large buttons;
+ * messages, set-up and the link log open in its place.
  */
 @Composable
 fun IphoneScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
     val context = LocalContext.current
-    var page by remember { mutableStateOf("drive") }
-    var hideNet by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("music") }
     val linked = state.link.phase == LinkPhase.CONNECTED
     val moving = (state.vehicle.speedKmh ?: 0.0) > 5
-    Row(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
-            Row(Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                SvgIcon(Icon.PHONE_OUTLINE, Palette.text, 20.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(state.link.iphoneName ?: "Your iPhone", color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                state.iphoneBattery?.let { b ->
-                    val low = b <= IphoneSetup.batteryWarn
-                    Text(if (low) "$b% · charge soon" else "$b%", color = if (low) Palette.warn else Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                }
+    val n = state.network
+    val now = System.currentTimeMillis()
+    val gpsOk = state.gps?.let { now - it.timeMillis < 12_000 } == true
+    val messages = state.notifications.count { !it.preExisting && IphoneSetup.allowed(it) }
+    Row(Modifier.fillMaxSize().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Phone", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    (state.link.iphoneName ?: "Your iPhone") + if (linked) " · linked" else " · not linked",
+                    color = Palette.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
-            val n = state.network
-            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                LinkRow("Calls and messages", "Bluetooth", Icon.BUBBLE, state.link.ancs)
-                LinkRow("Music controls", "Bluetooth", Icon.NOTE, state.link.ams)
-                if (!n.internet && !hideNet) {
-                    NoInternetCard(context, { hideNet = true }, Modifier.fillMaxWidth().weight(1f))
-                } else {
-                    LinkRow("Internet for maps", if (n.onIphoneHotspot) "iPhone hotspot" else if (n.wifi) "Wi-Fi" else "Not connected", Icon.WIFI, n.internet)
-                    val sent = state.destination?.takeIf { state.destinationNote?.contains("iPhone") == true }
-                    if (sent != null) {
-                        Text("SENT FROM IPHONE", color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(sent.label(), color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(state.destinationNote ?: "", color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            if (state.nav == null) {
-                                Text(
-                                    "Go", color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.panel2).clickable { DestinationIntake.start(sent, "Places") }.padding(horizontal = 14.dp, vertical = 10.dp),
-                                )
-                            }
-                        }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BatteryBlock("iPhone", state.iphoneBattery, false, Modifier.weight(1f))
+                BatteryBlock("This phone", state.phoneBattery, state.phoneCharging, Modifier.weight(1f))
+            }
+            Column(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinkBlock("Calls and messages", state.link.ancs, if (state.link.ancs) (if (messages > 0) "$messages this drive" else "Connected") else "Off · tap to set up", Modifier.weight(1f)) {
+                        page = if (state.link.ancs) "messages" else "setup"
                     }
-                    Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        SmallButton(if (page == "setup") "This drive" else "Set up and QR", Modifier.weight(1f)) { page = if (page == "setup") "drive" else "setup" }
-                        SmallButton(if (page == "log") "This drive" else "Link log", Modifier.weight(1f)) { page = if (page == "log") "drive" else "log" }
+                    LinkBlock("Music controls", state.link.ams, if (state.link.ams) "Connected" else "Off · tap to set up", Modifier.weight(1f)) {
+                        page = if (state.link.ams) "music" else "setup"
+                    }
+                }
+                Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LinkBlock(
+                        "Internet", n.internet,
+                        if (n.internet) (if (n.onIphoneHotspot) "iPhone hotspot" else if (n.wifi) "Wi-Fi" else "Online") else "Offline · tap to fix",
+                        Modifier.weight(1f),
+                    ) { if (n.internet) Launcher.openWifiSettings(context) else page = "internet" }
+                    LinkBlock("GPS", gpsOk, if (gpsOk) "Fix ±${state.gps?.accuracy?.toInt() ?: "–"} m" else "No fix · tap to fix", Modifier.weight(1f)) {
+                        Launcher.openLocationSettings(context)
                     }
                 }
             }
-            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         }
-        Column(
-            Modifier.weight(1f).fillMaxHeight().padding(8.dp).clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when {
-                page == "setup" || (!linked && state.notifications.isEmpty() && page != "log") -> SetupPage(state, onRequestPermissions)
-                page == "log" -> LogPage()
-                else -> DrivePage(state, moving)
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val current = if (page == "music" && !linked && state.nowPlaying == null) "setup" else page
+            when (current) {
+                "music" -> {
+                    MusicBlock(state.nowPlaying, state.link, Modifier.fillMaxWidth().weight(1f), big = true)
+                    val sent = state.destination?.takeIf { state.destinationNote?.contains("iPhone") == true }
+                    if (sent != null) SentRow(sent, state)
+                }
+                else -> Column(
+                    Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (current) {
+                        "messages" -> DrivePage(state, moving)
+                        "setup" -> SetupPage(state, onRequestPermissions)
+                        "log" -> LogPage()
+                        "internet" -> NoInternetCard(context, { page = "music" }, Modifier.fillMaxWidth().weight(1f))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton(if (current == "music") (if (messages > 0) "Messages · $messages" else "Messages") else "Music", Modifier.weight(1f)) {
+                    page = if (current == "music") "messages" else "music"
+                }
+                BigButton("Set up and QR", Modifier.weight(1f), on = current == "setup") { page = if (current == "setup") "music" else "setup" }
+                BigButton("Link log", Modifier.weight(0.8f), on = current == "log") { page = if (current == "log") "music" else "log" }
             }
         }
     }
 }
+
+@Composable
+private fun SentRow(sent: com.speedo.core.Destination, state: GlanceState) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Sent from iPhone: " + sent.label(), color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(state.destinationNote ?: "", color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (state.nav == null) {
+            Text(
+                "Go", color = Palette.bg, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Palette.text).clickable { DestinationIntake.start(sent, "Places") }.padding(horizontal = 18.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
+/** A phone's battery: big number and bar; amber at the warning level, red at 10%. */
+@Composable
+private fun BatteryBlock(name: String, pct: Int?, charging: Boolean, modifier: Modifier) {
+    val critical = pct != null && !charging && pct <= Connections.CRITICAL_PCT
+    val low = pct != null && !charging && pct <= IphoneSetup.batteryWarn
+    val tone = when { critical -> Palette.bad; low -> Color(0xFFF5B400); else -> Palette.good }
+    Column(
+        modifier.clip(RoundedCornerShape(18.dp))
+            .background(if (low) tone.copy(alpha = 0.16f) else Palette.panel)
+            .then(if (low) Modifier.border(1.dp, tone, RoundedCornerShape(18.dp)) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            name + when { pct == null -> " · not known"; charging -> " · charging"; critical -> " · plug in now"; low -> " · charge soon"; else -> "" },
+            color = if (low) tone else Palette.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pct?.let { "$it%" } ?: "–", color = if (low) tone else Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(Palette.panel2)) {
+                Box(Modifier.fillMaxWidth(((pct ?: 0) / 100f).coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(5.dp)).background(tone))
+            }
+        }
+    }
+}
+
+/** One link as a big tappable block: name on top, a coloured dot and its state below. */
+@Composable
+private fun LinkBlock(title: String, on: Boolean, detail: String, modifier: Modifier, onClick: () -> Unit) {
+    val tone = if (on) Palette.good else Palette.bad
+    Column(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp))
+            .background(if (on) Palette.panel else Palette.bad.copy(alpha = 0.12f))
+            .then(if (on) Modifier else Modifier.border(1.dp, Palette.bad, RoundedCornerShape(18.dp)))
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StatusDot(tone, 10.dp)
+            Spacer(Modifier.width(8.dp))
+            Text(detail, color = tone, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun BigButton(text: String, modifier: Modifier = Modifier, on: Boolean = false, onClick: () -> Unit) = Box(
+    modifier.fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(if (on) Palette.text else Palette.panel).clickable(onClick = onClick),
+    contentAlignment = Alignment.Center,
+) { Text(text, color = if (on) Palette.bg else Palette.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 
 @Composable
 private fun SmallButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Text(
     text, color = Palette.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
     modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Palette.panel).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
 )
-
-@Composable
-private fun LinkRow(title: String, via: String, icon: String, on: Boolean) {
-    Row(
-        Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(14.dp)).background(Palette.panel).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(32.dp).clip(RoundedCornerShape(9.dp)).background(Palette.panel2), contentAlignment = Alignment.Center) { SvgIcon(icon, Palette.text, 16.dp) }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(via, color = Palette.muted, fontSize = 12.sp, maxLines = 1)
-        }
-        StatusDot(if (on) Palette.good else Palette.bad, 8.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(if (on) "On" else "Off", color = if (on) Palette.good else Palette.bad, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-    }
-}
 
 @Composable
 private fun NoInternetCard(context: Context, onLater: () -> Unit, modifier: Modifier) {

@@ -71,6 +71,8 @@ object Icon {
     const val INFO = "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0 M12 11v6 M12 7.5v.5"
     const val CALENDAR = "M4 6h16v14H4z M4 10h16 M8 3v5 M16 3v5"
     const val CHECK = "M5 12l5 5 9-10"
+    const val WARN = "M12 3l10 18H2z M12 10v5 M12 18v.5"
+    const val BATTERY = "M3 7h16v10H3z M21 10v4"
     const val LOCK = "M5 11h14v10H5z M8 11V8a4 4 0 0 1 8 0v3"
     const val PLUS = "M12 5v14 M5 12h14"
     const val PAUSE_FILL = "M6 4h4v16H6z M14 4h4v16h-4z"

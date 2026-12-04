@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class Screen(val label: String) {
-    HOME("Home"), LOCATION("Location"), OBD("OBD"), TRIPS("Trips"), PLACES("Places"), IPHONE("iPhone"), SETTINGS("Settings")
+    HOME("Home"), LOCATION("Location"), OBD("OBD"), TRIPS("Trips"), PLACES("Places"), IPHONE("Phone"), SETTINGS("Settings")
 }
 
 /** Which screen is showing and whether "Where to?" is open. Intents can change these too. */
@@ -114,6 +115,24 @@ fun SpeedoRoot(widgets: WidgetBoard, onRequestPermissions: () -> Unit) {
                 CallBanner(call, Modifier.align(Alignment.TopCenter).padding(12.dp))
             } else if (banner != null && Ui.screen != Screen.IPHONE) {
                 NotificationBanner(banner, Modifier.align(Alignment.TopCenter).padding(12.dp))
+            }
+            // Connection and battery notices: a short pill at the top, green when something came back.
+            androidx.compose.animation.AnimatedVisibility(
+                visible = state.notice != null,
+                enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = if (call != null || (banner != null && Ui.screen != Screen.HOME)) 96.dp else 10.dp),
+            ) {
+                val n = state.notice ?: return@AnimatedVisibility
+                Row(
+                    Modifier.clip(RoundedCornerShape(16.dp)).background(if (n.good) Color(0xFF1E8E4E) else Color(0xFF3A2A00))
+                        .border(1.dp, if (n.good) Color(0xFF3DDC84) else Color(0xFFF5B400), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SvgIcon(if (n.good) Icon.CHECK else Icon.WARN, if (n.good) Color.White else Color(0xFFF5B400), 18.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(n.text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
             state.batteryTempC?.takeIf { it >= HOT_C }?.let {
                 Text(

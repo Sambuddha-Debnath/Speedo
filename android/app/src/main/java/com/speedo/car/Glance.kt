@@ -68,6 +68,11 @@ data class GlanceState(
     val batteryTempC: Float? = null,
     /** iPhone battery %, from its Bluetooth Battery Service. */
     val iphoneBattery: Int? = null,
+    /** This phone's (the head unit's) battery % and whether it is charging. */
+    val phoneBattery: Int? = null,
+    val phoneCharging: Boolean = false,
+    /** A short line shown over every screen for a few seconds: a connection lost or back, a low battery. */
+    val notice: Notice? = null,
     val speedLimitKmh: Int? = null,
     val cameraAheadM: Int? = null,
     val roadName: String? = null,
@@ -95,3 +100,6 @@ object Glance {
     fun setDestination(destination: Destination?, note: String?) =
         update { it.copy(destination = destination, destinationNote = note) }
 }
+
+/** A short status line: [good] is a shout-out (green), otherwise a warning (amber). */
+data class Notice(val id: Long, val text: String, val good: Boolean)

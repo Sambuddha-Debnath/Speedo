@@ -120,7 +120,9 @@ class MainActivity : ComponentActivity() {
             "call" -> Demo.call(true)
             "nocall" -> Demo.call(false)
             "hot" -> Glance.update { it.copy(batteryTempC = 47.5f) }
-            "clear" -> Glance.update { it.copy(banner = null, call = null) }
+            "clear" -> Glance.update { it.copy(banner = null, call = null, notice = null) }
+            "notice" -> Glance.update { it.copy(notice = Notice(System.nanoTime(), "iPhone link connected", true)) }
+            "lowbattery" -> Glance.update { it.copy(iphoneBattery = 18, phoneBattery = 9, phoneCharging = false, notice = Notice(System.nanoTime(), "This phone battery 9%: plug it in now", false)) }
         }
         // Real-device test script (tools/realme-test.sh): end a route it started, and play the alert sounds.
         when (intent.getStringExtra("route")) {

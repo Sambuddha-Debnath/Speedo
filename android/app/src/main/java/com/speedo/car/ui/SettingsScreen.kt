@@ -59,76 +59,122 @@ import com.speedo.car.trips.TripSetup
 import com.speedo.core.Destination
 import java.util.Locale
 
-/** The Settings sections, grouped as on the design: everything, then each screen. */
-enum class SettingsSection(val title: String, val group: String, val keywords: String) {
-    DISPLAY("Display and units", "EVERYWHERE", "day night brightness units km mph clock accent colour text size"),
-    ALERTS("Speed alerts", "EVERYWHERE", "limit warn chime voice camera top speed"),
-    VOICE("Voice and maps", "EVERYWHERE", "spoken directions voice language maps cache car bluetooth speaker mic microphone audio traffic tomtom toll routes"),
-    STARTUP("Start-up", "EVERYWHERE", "power ignition open screen on connect menu home screen"),
-    HOME("Home", "SCREENS", "tiles dash speed shape music bar save pin double tap camera"),
-    LOCATION("Location", "SCREENS", "scene terrain compass coordinates climbing"),
-    TRIPS("Trips", "SCREENS", "record hide short gps jumps hard brake traffic colour"),
-    PLACES("Places", "SCREENS", "home work favourites suggest found sort iphone"),
-    IPHONE("iPhone", "SCREENS", "calls messages notifications apps quiet battery pair"),
-    OBD("OBD", "SCREENS", "adapter pages redline shift coolant battery"),
-    ABOUT("About and help", "SPEEDO", "version diagnostics permissions licences"),
+/** The Settings sections; each sits in one of the six [SettingsGroup]s. */
+enum class SettingsSection(val title: String, val keywords: String) {
+    DISPLAY("Display", "day night brightness units km mph clock accent colour text size"),
+    STARTUP("Start-up", "power ignition open screen on connect menu home screen"),
+    ALERTS("Speed alerts", "limit warn chime voice camera top speed"),
+    OBD("OBD", "adapter pages redline shift coolant battery"),
+    VOICE("Voice and maps", "spoken directions voice language maps cache car bluetooth speaker mic microphone audio traffic tomtom toll routes"),
+    HOME("Home", "tiles dash speed shape music bar save pin double tap camera split"),
+    LOCATION("Location", "scene terrain compass climbing sky map"),
+    TRIPS("Trips", "record hide short gps jumps hard brake traffic colour"),
+    PLACES("Places", "home work favourites suggest found sort iphone"),
+    IPHONE("Phone", "iphone calls messages notifications apps quiet battery pair connection spoken"),
+    ABOUT("Help and self-test", "version diagnostics permissions licences self test log"),
+}
+
+/** Six plain groups instead of eleven tiles: pick a group on the left, then a chip on the right. */
+enum class SettingsGroup(val title: String, val sections: List<SettingsSection>) {
+    LOOK("Screen and look", listOf(SettingsSection.DISPLAY, SettingsSection.STARTUP)),
+    DRIVING("Driving and alerts", listOf(SettingsSection.ALERTS, SettingsSection.OBD)),
+    SOUND("Navigation and sound", listOf(SettingsSection.VOICE)),
+    TABS("Tabs", listOf(SettingsSection.HOME, SettingsSection.LOCATION, SettingsSection.TRIPS, SettingsSection.PLACES)),
+    PHONE("Phone", listOf(SettingsSection.IPHONE)),
+    HELP("Help and self-test", listOf(SettingsSection.ABOUT));
+
+    companion object { fun of(s: SettingsSection) = entries.first { s in it.sections } }
 }
 
 object SettingsUi {
     var section by mutableStateOf(SettingsSection.DISPLAY)
     var query by mutableStateOf("")
+    var searching by mutableStateOf(false)
 }
 
-/** One flat list of sections on the left (each with its current value), the chosen one on the right. */
+/** Groups on the left; the chosen group's chips and its settings on the right. No music here. */
 @Composable
 fun SettingsScreen(state: GlanceState, onRequestPermissions: () -> Unit) {
-    Row(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
-            SearchBox()
-            val q = SettingsUi.query.trim().lowercase()
-            val shown = SettingsSection.entries.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
-            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((group, items) in shown.groupBy { it.group }) {
-                    Text(group, color = Palette.muted, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 6.dp, top = 2.dp))
-                    for (pair in items.chunked(2)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            pair.forEach { s -> SectionTile(s, summary(s, state), Modifier.weight(1f)) }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
-                        }
+    val group = SettingsGroup.of(SettingsUi.section)
+    Row(Modifier.fillMaxSize().padding(end = 8.dp, top = 8.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.width(260.dp).fillMaxHeight().padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Settings", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(
+                    if (SettingsUi.searching) Icon.CLOSE else Icon.SEARCH,
+                    { SettingsUi.searching = !SettingsUi.searching; SettingsUi.query = "" },
+                    size = 44.dp, background = Palette.panel, tint = Palette.text,
+                )
+            }
+            if (SettingsUi.searching) {
+                SearchBox()
+                val q = SettingsUi.query.trim().lowercase()
+                val shown = SettingsSection.entries.filter { q.isEmpty() || it.title.lowercase().contains(q) || it.keywords.contains(q) }
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shown.forEach { s -> GroupButton(s.title, SettingsGroup.of(s).title.takeIf { it != s.title }, SettingsUi.section == s) { SettingsUi.section = s } }
+                    if (shown.isEmpty()) Text("Nothing matches “${SettingsUi.query}”.", color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(6.dp))
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SettingsGroup.entries.forEach { g ->
+                        GroupButton(g.title, groupSummary(g, state), g == group) { if (g != group) SettingsUi.section = g.sections.first() }
                     }
                 }
-                if (shown.isEmpty()) Text("Nothing matches “${SettingsUi.query}”.", color = Palette.muted, fontSize = 14.sp, modifier = Modifier.padding(6.dp))
             }
-            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         }
-        Column(
-            Modifier.weight(1f).fillMaxHeight().padding(8.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            when (SettingsUi.section) {
-                SettingsSection.DISPLAY -> DisplaySection(state)
-                SettingsSection.ALERTS -> AlertsSection(state)
-                SettingsSection.VOICE -> VoiceSection()
-                SettingsSection.STARTUP -> StartupSection()
-                SettingsSection.HOME -> HomeSection()
-                SettingsSection.LOCATION -> LocationSection()
-                SettingsSection.TRIPS -> TripsSection(state)
-                SettingsSection.PLACES -> PlacesSection(state)
-                SettingsSection.IPHONE -> IphoneSection(state)
-                SettingsSection.OBD -> ObdSection(state)
-                SettingsSection.ABOUT -> AboutSection(state, onRequestPermissions)
+        Column(Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(Palette.panel.copy(alpha = 0.45f)).padding(10.dp)) {
+            if (group.sections.size > 1) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    group.sections.forEach { s ->
+                        val on = s == SettingsUi.section
+                        Text(
+                            s.title, color = if (on) Palette.bg else Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                            modifier = Modifier.height(44.dp).clip(RoundedCornerShape(12.dp)).background(if (on) Palette.text else Palette.panel)
+                                .clickable { SettingsUi.section = s }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) {
-                SvgIcon(Icon.CHECK, Palette.good, 14.dp, strokeWidth = 2.6f)
-                Spacer(Modifier.width(6.dp))
-                Text("Saved. Stays this way every drive until you change it.", color = Palette.muted, fontSize = 12.sp)
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when (SettingsUi.section) {
+                    SettingsSection.DISPLAY -> DisplaySection(state)
+                    SettingsSection.ALERTS -> AlertsSection(state)
+                    SettingsSection.VOICE -> VoiceSection()
+                    SettingsSection.STARTUP -> StartupSection()
+                    SettingsSection.HOME -> HomeSection()
+                    SettingsSection.LOCATION -> LocationSection()
+                    SettingsSection.TRIPS -> TripsSection(state)
+                    SettingsSection.PLACES -> PlacesSection(state)
+                    SettingsSection.IPHONE -> IphoneSection(state)
+                    SettingsSection.OBD -> ObdSection(state)
+                    SettingsSection.ABOUT -> AboutSection(state, onRequestPermissions)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp, top = 2.dp)) {
+                    SvgIcon(Icon.CHECK, Palette.good, 14.dp, strokeWidth = 2.6f)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Saved. Stays this way every drive until you change it.", color = Palette.muted, fontSize = 12.sp)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun GroupButton(title: String, sub: String?, on: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(14.dp))
+            .background(if (on) Palette.accent.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(title, color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        sub?.let { Text(it, color = Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+private fun groupSummary(g: SettingsGroup, state: GlanceState): String = when (g) {
+    SettingsGroup.TABS -> "Home, Location, Trips, Places"
+    else -> g.sections.joinToString(" · ") { summary(it, state) }
 }
 
 private fun summary(s: SettingsSection, state: GlanceState): String = when (s) {
@@ -163,22 +209,6 @@ private fun SearchBox() {
             )
         }
         if (SettingsUi.query.isNotEmpty()) IconButton(Icon.CLOSE, { SettingsUi.query = "" }, size = 32.dp)
-    }
-}
-
-@Composable
-private fun SectionTile(s: SettingsSection, value: String, modifier: Modifier) {
-    val on = SettingsUi.section == s
-    Column(
-        modifier.height(50.dp).clip(RoundedCornerShape(14.dp))
-            .background(if (on) Palette.accent.copy(alpha = 0.18f) else Palette.panel)
-            .then(if (on) Modifier.border(1.dp, Palette.accent.copy(alpha = 0.5f), RoundedCornerShape(14.dp)) else Modifier)
-            .clickable { SettingsUi.section = s }
-            .padding(horizontal = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(s.title, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(value, color = if (s == SettingsSection.IPHONE && value == "Connected") Palette.good else Palette.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -513,7 +543,7 @@ private fun ColumnScope.IphoneSection(state: GlanceState) {
     val c = LocalContext.current
     fun save() = IphoneSetup.save(c)
     val linked = state.link.phase == LinkPhase.CONNECTED
-    Header(state.link.iphoneName ?: "iPhone", if (linked) "Bluetooth connected" + if (state.network.onIphoneHotspot) " · hotspot connected" else "" else state.link.detail, { IphoneSetup.reset(); save() })
+    Header("Phone · " + (state.link.iphoneName ?: "iPhone"), if (linked) "Bluetooth connected" + if (state.network.onIphoneHotspot) " · hotspot connected" else "" else state.link.detail, { IphoneSetup.reset(); save() })
     ToggleRow("Show calls on Home", "Takes the tile area, never the map", IphoneSetup.callsOnHome) { IphoneSetup.callsOnHome = it; save() }
     ChoiceRow("Messages while driving", "Text is always hidden while moving", IphoneSetup.messageModes, IphoneSetup.messageMode) { IphoneSetup.messageMode = it; save() }
     SetRow("Apps that can notify", if (IphoneSetup.apps.isEmpty()) "All apps" else null) {
@@ -535,8 +565,9 @@ private fun ColumnScope.IphoneSection(state: GlanceState) {
         }
     }
     ToggleRow("Quiet drive", "Hold everything except calls", IphoneSetup.quietDrive) { IphoneSetup.quietDrive = it; save() }
-    StepRow("Warn when iPhone battery is below", state.iphoneBattery?.let { "Now $it%" }, "${IphoneSetup.batteryWarn}", "%",
+    StepRow("Warn when a phone's battery is below", listOfNotNull(state.iphoneBattery?.let { "iPhone $it%" }, state.phoneBattery?.let { "this phone $it%" }).joinToString(", ").ifBlank { null }?.let { "Now $it. Warns again at 10%." } ?: "Warns again at 10%.", "${IphoneSetup.batteryWarn}", "%",
         { IphoneSetup.batteryWarn = (IphoneSetup.batteryWarn - 5).coerceAtLeast(5); save() }, { IphoneSetup.batteryWarn = (IphoneSetup.batteryWarn + 5).coerceAtMost(50); save() })
+    ToggleRow("Speak connection changes", "Says when the iPhone link, internet, GPS or car Bluetooth drops or comes back", com.speedo.car.Connections.speak) { com.speedo.car.Connections.speak = it; save() }
     ParkedRow("Forget or re-pair iPhone", state, "Bluetooth") { Launcher.openBluetoothSettings(c) }
 }
 

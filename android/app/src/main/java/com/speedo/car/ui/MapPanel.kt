@@ -537,6 +537,11 @@ fun MapPanel(
     LaunchedEffect(route, guiding) { holder.showRoute(route, guiding) }
     LaunchedEffect(alternatives) { holder.showAlternatives(alternatives) }
     LaunchedEffect(com.speedo.car.nav.Traffic.key, com.speedo.car.nav.Traffic.showOnMap) { holder.refreshTraffic() }
+    // Fewer map frames once parked or on a low battery; full rate while driving.
+    LaunchedEffect(holder) {
+        com.speedo.car.Glance.state.map { com.speedo.car.Power.mapFps(com.speedo.car.Power.mode(it)) }.distinctUntilChanged()
+            .collect { fps -> runCatching { holder.view.setMaximumFps(fps) } }
+    }
     LaunchedEffect(holder) {
         com.speedo.car.Glance.state.map { it.gps }.distinctUntilChanged().collect { fix -> fix?.let(holder::showFix) }
     }

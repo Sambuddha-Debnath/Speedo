@@ -43,6 +43,10 @@ object Health {
 
     private val battery = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+            val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            if (level >= 0 && !Glance.state.value.demo) Glance.update { it.copy(phoneBattery = level * 100 / scale, phoneCharging = plugged) }
             val tenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
             if (tenths == Int.MIN_VALUE) return
             val c = tenths / 10f

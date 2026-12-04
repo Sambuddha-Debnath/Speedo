@@ -173,7 +173,6 @@ fun PlacesScreen(state: GlanceState) {
             Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
             if (PlacesSetup.suggest) suggestion(state, trips, insights)?.let { SuggestionCard(it) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SlotCard("Home", Icon.HOUSE, Palette.good, p.home, here, Modifier.weight(1f))
@@ -203,7 +202,6 @@ fun PlacesScreen(state: GlanceState) {
                     items(found.take(6), key = { "x" + key(it.at) }) { f -> FoundRow(f, picked?.let { key(it.at) == key(f.at) } == true) }
                 }
             }
-            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (picked != null) {
@@ -400,7 +398,7 @@ private fun Chip(text: String, filled: Boolean = false, enabled: Boolean = true,
     }
 }
 
-/** Saved places and found spots on a plain grid, with your latest drive as a faint line. */
+/** Saved places and found spots on a real street map, with your latest drive as a faint line. */
 @Composable
 private fun PlacesOverview(state: GlanceState, trips: List<TripSummary>, found: List<FoundPlace>, here: LatLon?, modifier: Modifier) {
     val c = Palette.colors
@@ -408,35 +406,25 @@ private fun PlacesOverview(state: GlanceState, trips: List<TripSummary>, found: 
     var track by remember { mutableStateOf<List<TripSample>>(emptyList()) }
     val latest = trips.firstOrNull()?.id
     LaunchedEffect(latest) { track = latest?.let { id -> withContext(Dispatchers.IO) { Trips.cleanTrack(id) } }.orEmpty() }
-    Canvas(modifier) {
-        val grid = c.line.copy(alpha = 0.5f)
-        var gx = 0f
-        while (gx < size.width) { drawLine(grid, Offset(gx, 0f), Offset(gx, size.height), 1f); gx += 48.dp.toPx() }
-        var gy = 0f
-        while (gy < size.height) { drawLine(grid, Offset(0f, gy), Offset(size.width, gy), 1f); gy += 48.dp.toPx() }
-        val saved = listOfNotNull(p.home, p.work).map { LatLon(it.lat, it.lon) } + p.favourites.map { LatLon(it.lat, it.lon) }
-        val all = saved + found.map { it.at } + listOfNotNull(here) + track.map { LatLon(it.lat, it.lon) }
-        if (all.isEmpty()) return@Canvas
-        val lat0 = all.minOf { it.lat }; val lat1 = all.maxOf { it.lat }
-        val lon0 = all.minOf { it.lon }; val lon1 = all.maxOf { it.lon }
-        val kx = cos(lat0 * PI / 180)
-        val w = ((lon1 - lon0) * kx).coerceAtLeast(0.01)
-        val h = (lat1 - lat0).coerceAtLeast(0.01)
-        val pad = 56.dp.toPx()
-        val scale = minOf((size.width - pad * 2) / w, (size.height - pad * 2) / h)
-        val ox = (size.width - w * scale) / 2
-        val oy = (size.height - h * scale) / 2
-        fun pt(q: LatLon) = Offset((ox + (q.lon - lon0) * kx * scale).toFloat(), (size.height - oy - (q.lat - lat0) * scale).toFloat())
-        for (i in 1 until track.size step 2) {
-            val a = track[i - 1]; val b = track[i]
-            drawLine(c.muted.copy(alpha = 0.35f), pt(LatLon(a.lat, a.lon)), pt(LatLon(b.lat, b.lon)), 8.dp.toPx(), StrokeCap.Round)
+    val saved = listOfNotNull(p.home, p.work).map { LatLon(it.lat, it.lon) } + p.favourites.map { LatLon(it.lat, it.lon) }
+    // Frame the places (and where you are); the old drive is context, not a reason to zoom out.
+    val frame = (saved + found.map { it.at } + listOfNotNull(here)).ifEmpty { track.map { LatLon(it.lat, it.lon) } }
+    BaseMap(frame, c.dark, modifier, pad = 56f) { fit ->
+        Canvas(Modifier.fillMaxSize()) {
+            if (fit == null) return@Canvas
+            fun pt(q: LatLon) = fit.pt(q)
+            for (i in 1 until track.size step 2) {
+                val a = track[i - 1]; val b = track[i]
+                drawLine(Color(0xFF4DA3FF).copy(alpha = 0.45f), pt(LatLon(a.lat, a.lon)), pt(LatLon(b.lat, b.lon)), 6.dp.toPx(), StrokeCap.Round)
+            }
+            found.forEach { f ->
+                drawCircle(Color(0xCC0E1113), 11.dp.toPx(), pt(f.at))
+                drawCircle(Color.White, 9.dp.toPx(), pt(f.at), style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+            }
+            p.favourites.forEach { d -> drawCircle(Color.White, 10.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(Color(0xFF0E1113), 7.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
+            p.home?.let { d -> drawCircle(Color.White, 15.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(c.good, 13.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(Color.White, 5.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
+            p.work?.let { d -> drawCircle(Color.White, 15.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(c.warn, 13.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(Color.White, 5.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
+            here?.let { drawCircle(c.accent.copy(alpha = 0.3f), 14.dp.toPx(), pt(it)); drawCircle(Color.White, 9.dp.toPx(), pt(it)); drawCircle(c.accent, 7.dp.toPx(), pt(it)) }
         }
-        found.forEach { f ->
-            drawCircle(c.text, 9.dp.toPx(), pt(f.at), style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
-        }
-        p.favourites.forEach { d -> drawCircle(c.text, 8.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
-        p.home?.let { d -> drawCircle(c.good, 13.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(c.bg, 5.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
-        p.work?.let { d -> drawCircle(c.warn, 13.dp.toPx(), pt(LatLon(d.lat, d.lon))); drawCircle(c.bg, 5.dp.toPx(), pt(LatLon(d.lat, d.lon))) }
-        here?.let { drawCircle(c.accent.copy(alpha = 0.3f), 14.dp.toPx(), pt(it)); drawCircle(c.accent, 7.dp.toPx(), pt(it)) }
     }
 }

@@ -45,6 +45,9 @@ shot 01d-home-2tiles-circle-ribbontop-day 8
 open --es home tiles4,square,bottom,full --es night night
 shot 01e-home-full-map 6
 open --es home dash
+open --es split essentials --es screen home
+shot 09c-drive-home-essentials 4
+open --es split third
 open --es split half --es screen home
 shot 01f-home-split-half 5
 open --es split third
@@ -85,9 +88,9 @@ open --es screen obd
 shot 10-drive-obd 6
 open --es screen location
 shot 11-drive-location 6
-open --es weather rain --es split half --es screen location
-shot 11d-drive-location-rain-half 6
-open --es weather clear --es split third
+open --es weather rain --es screen location
+shot 11d-drive-location-rain 6
+open --es weather clear
 open --es loc map --es screen location
 shot 11b-drive-location-map-scene 6
 open --es loc plain --es night day
@@ -136,6 +139,11 @@ open --es screen places
 shot 20-places 6
 open --es screen iphone --es show message
 shot 20b-iphone-this-drive 4
+open --es show lowbattery --es screen iphone
+shot 20c-phone-low-battery 2
+open --es show notice --es screen trips
+shot 20d-connection-notice 2
+open --es show clear
 open --es show clear
 for sec in display alerts voice startup home location trips places iphone obd about; do
   open --es screen settings --es settings $sec

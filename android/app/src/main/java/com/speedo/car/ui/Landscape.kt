@@ -159,8 +159,9 @@ fun Landscape(
     // every frame, so the scene doesn't keep the phone's GPU busy and warm.
     val wet = weather?.sky?.wet == true
     var tick by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(wet) {
-        while (true) {
+    val moving = com.speedo.car.Power.animate(com.speedo.car.Power.mode(com.speedo.car.Glance.state.value))
+    LaunchedEffect(wet, moving) {
+        while (moving) {
             delay(if (wet) 83L else 1_000L)
             tick++
         }

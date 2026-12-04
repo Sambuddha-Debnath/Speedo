@@ -147,7 +147,6 @@ private fun TripList(all: List<TripSummary>, insights: Map<Long, TripInsight>, s
                     items(shown, key = { it.id }) { t -> TripRow(t, insights[t.id], state, t.id == selected?.id) }
                 }
             }
-            Ribbon(state.nowPlaying, state.link)
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp)).background(Palette.panel)) {
@@ -301,8 +300,8 @@ private fun thin(s: List<TripSample>, max: Int = 1200): List<TripSample> =
     if (s.size <= max) s else s.filterIndexed { i, _ -> i % ((s.size + max - 1) / max) == 0 || i == s.size - 1 }
 
 /**
- * The drive drawn on a plain grid (no map tiles needed), coloured by speed, smoothness or
- * height, with start, end and hard brakes marked. [cursor] adds a dot at that sample.
+ * The drive on a real street map (still, no gestures), coloured by speed, smoothness or height,
+ * with start, end and hard brakes marked. [cursor] adds a dot at that sample.
  */
 @Composable
 private fun TrackView(all: List<TripSample>, insight: TripInsight?, cursor: TripSample?, modifier: Modifier) {
@@ -310,58 +309,51 @@ private fun TrackView(all: List<TripSample>, insight: TripInsight?, cursor: Trip
     val mode = TripSetup.colourBy
     val traffic = TripSetup.trafficKmh
     val s = remember(all) { thin(all) }
-    Canvas(modifier) {
-        val grid = c.line.copy(alpha = 0.5f)
-        var gx = 0f
-        while (gx < size.width) { drawLine(grid, Offset(gx, 0f), Offset(gx, size.height), 1f); gx += 48.dp.toPx() }
-        var gy = 0f
-        while (gy < size.height) { drawLine(grid, Offset(0f, gy), Offset(size.width, gy), 1f); gy += 48.dp.toPx() }
-        if (s.size < 2) return@Canvas
-        val lat0 = s.minOf { it.lat }; val lat1 = s.maxOf { it.lat }
-        val lon0 = s.minOf { it.lon }; val lon1 = s.maxOf { it.lon }
-        val kx = cos(lat0 * PI / 180)
-        val w = ((lon1 - lon0) * kx).coerceAtLeast(1e-5)
-        val h = (lat1 - lat0).coerceAtLeast(1e-5)
-        val pad = 40.dp.toPx()
-        val scale = minOf((size.width - pad * 2) / w, (size.height - pad * 2) / h)
-        val ox = (size.width - w * scale) / 2
-        val oy = (size.height - h * scale) / 2
-        fun pt(lat: Double, lon: Double) = Offset((ox + (lon - lon0) * kx * scale).toFloat(), (size.height - oy - (lat - lat0) * scale).toFloat())
-        val alt0 = s.mapNotNull { it.altitudeM }.minOrNull() ?: 0.0
-        val alt1 = (s.mapNotNull { it.altitudeM }.maxOrNull() ?: 1.0).let { if (it - alt0 < 5) alt0 + 5 else it }
-        val calm = if (c.dark) Color(0xFF5B6670) else Color(0xFF9AA3A9)
-        for (i in 1 until s.size) {
-            val a = s[i - 1]; val b = s[i]
-            val col = when (mode) {
-                "Smooth" -> {
-                    val dt = ((b.timeMillis - a.timeMillis) / 1000.0).coerceAtLeast(0.5)
-                    val acc = abs((b.speedKmh ?: 0.0) - (a.speedKmh ?: 0.0)) / dt
-                    if (acc >= 8) c.bad else if (acc >= 4) c.warn else c.good
+    val pts = remember(s) { s.map { com.speedo.core.LatLon(it.lat, it.lon) } }
+    BaseMap(pts, c.dark, modifier, pad = 44f) { fit ->
+        Canvas(Modifier.fillMaxSize()) {
+            if (fit == null || s.size < 2) return@Canvas
+            fun pt(lat: Double, lon: Double) = fit.pt(lat, lon)
+            val alt0 = s.mapNotNull { it.altitudeM }.minOrNull() ?: 0.0
+            val alt1 = (s.mapNotNull { it.altitudeM }.maxOrNull() ?: 1.0).let { if (it - alt0 < 5) alt0 + 5 else it }
+            val calm = Color(0xFF4DA3FF)
+            // A dark casing first so the line reads over any street colours.
+            val casing = Path()
+            s.forEachIndexed { i, q -> val o = pt(q.lat, q.lon); if (i == 0) casing.moveTo(o.x, o.y) else casing.lineTo(o.x, o.y) }
+            drawPath(casing, Color(0xCC0E1113), style = Stroke(9.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+            for (i in 1 until s.size) {
+                val a = s[i - 1]; val b = s[i]
+                val col = when (mode) {
+                    "Smooth" -> {
+                        val dt = ((b.timeMillis - a.timeMillis) / 1000.0).coerceAtLeast(0.5)
+                        val acc = abs((b.speedKmh ?: 0.0) - (a.speedKmh ?: 0.0)) / dt
+                        if (acc >= 8) c.bad else if (acc >= 4) c.warn else c.good
+                    }
+                    "Height" -> {
+                        val f = (((b.altitudeM ?: alt0) - alt0) / (alt1 - alt0)).toFloat().coerceIn(0f, 1f)
+                        androidx.compose.ui.graphics.lerp(Color(0xFF7FC4FF), Color(0xFFB86BFF), f)
+                    }
+                    else -> if ((b.speedKmh ?: 0.0) < traffic) c.warn else calm
                 }
-                "Height" -> {
-                    val f = (((b.altitudeM ?: alt0) - alt0) / (alt1 - alt0)).toFloat().coerceIn(0f, 1f)
-                    androidx.compose.ui.graphics.lerp(c.accent.copy(alpha = 0.35f), c.accent, f)
-                }
-                else -> if ((b.speedKmh ?: 0.0) < traffic) c.warn else calm
+                drawLine(col, pt(a.lat, a.lon), pt(b.lat, b.lon), 5.dp.toPx(), StrokeCap.Round)
             }
-            drawLine(col, pt(a.lat, a.lon), pt(b.lat, b.lon), 5.dp.toPx(), StrokeCap.Round)
-        }
-        fun ring(o: Offset, fill: Color) {
-            drawCircle(fill, 8.dp.toPx(), o)
-            drawCircle(c.text, 8.dp.toPx(), o, style = Stroke(3.dp.toPx()))
-        }
-        ring(pt(s.first().lat, s.first().lon), c.bg)
-        ring(pt(s.last().lat, s.last().lon), c.bg)
-        insight?.hardBrakes?.forEach { br ->
-            val o = pt(br.lat, br.lon)
-            drawCircle(c.bad.copy(alpha = 0.25f), 14.dp.toPx(), o)
-            drawCircle(c.bad, 7.dp.toPx(), o)
-            drawCircle(Color.White, 7.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-        }
-        cursor?.let { cur ->
-            val o = pt(cur.lat, cur.lon)
-            drawCircle(c.accent.copy(alpha = 0.3f), 14.dp.toPx(), o)
-            drawCircle(c.accent, 7.dp.toPx(), o)
+            fun ring(o: Offset, fill: Color) {
+                drawCircle(fill, 8.dp.toPx(), o)
+                drawCircle(Color.White, 8.dp.toPx(), o, style = Stroke(3.dp.toPx()))
+            }
+            ring(pt(s.first().lat, s.first().lon), c.good)
+            ring(pt(s.last().lat, s.last().lon), Color(0xFF0E1113))
+            insight?.hardBrakes?.forEach { br ->
+                val o = pt(br.lat, br.lon)
+                drawCircle(c.bad.copy(alpha = 0.25f), 14.dp.toPx(), o)
+                drawCircle(c.bad, 7.dp.toPx(), o)
+                drawCircle(Color.White, 7.dp.toPx(), o, style = Stroke(2.dp.toPx()))
+            }
+            cursor?.let { cur ->
+                val o = pt(cur.lat, cur.lon)
+                drawCircle(c.accent.copy(alpha = 0.3f), 14.dp.toPx(), o)
+                drawCircle(c.accent, 7.dp.toPx(), o)
+            }
         }
     }
 }
@@ -382,7 +374,6 @@ private fun TripDetail(t: TripSummary, i: TripInsight?, all: List<TripSummary>, 
             Modifier.width(340.dp).fillMaxHeight().padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
             // Score and how this drive compares with the usual one on the same route.
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ScoreRing(t.safety, Modifier.size(64.dp))
@@ -428,7 +419,6 @@ private fun TripDetail(t: TripSummary, i: TripInsight?, all: List<TripSummary>, 
                     selected = i?.topAtMillis.let { it != null && cursorAt == it },
                 ) { i?.topAtMillis?.let { cursorAt = it } }
             }
-            if (!HomeSetup.ribbonTop) Ribbon(state.nowPlaying, state.link)
         }
         Column(Modifier.weight(1f).fillMaxHeight().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
