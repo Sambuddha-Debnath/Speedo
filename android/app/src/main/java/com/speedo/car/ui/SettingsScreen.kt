@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.launch
+import com.speedo.car.ai.ModelStore.Phase as ModelPhase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -761,24 +762,23 @@ private fun ModelGroup(kind: com.speedo.car.ai.AiModel.Kind, title: String, sub:
     }
     for (m in com.speedo.car.ai.AiCatalog.models.filter { it.kind == kind }) {
         val st = store.status[m.id] ?: com.speedo.car.ai.ModelStore.Status(com.speedo.car.ai.ModelStore.Phase.MISSING, 0, m.sizeMb.toLong())
-        val P = com.speedo.car.ai.ModelStore.Phase
         val line = when (st.phase) {
-            P.READY -> if (chosen == m.id) "In use · ${m.note}" else "Downloaded · ${m.note}"
-            P.DOWNLOADING -> "Downloading ${st.percent}% · ${st.doneMb} of ${st.totalMb} MB"
-            P.PAUSED -> "Paused at ${st.percent}% · ${m.note}"
-            P.FAILED -> "Download failed: ${st.error ?: "unknown"}. Tap Retry."
-            P.MISSING -> m.note
+            ModelPhase.READY -> if (chosen == m.id) "In use · ${m.note}" else "Downloaded · ${m.note}"
+            ModelPhase.DOWNLOADING -> "Downloading ${st.percent}% · ${st.doneMb} of ${st.totalMb} MB"
+            ModelPhase.PAUSED -> "Paused at ${st.percent}% · ${m.note}"
+            ModelPhase.FAILED -> "Download failed: ${st.error ?: "unknown"}. Tap Retry."
+            ModelPhase.MISSING -> m.note
         }
         SetRow(m.title, line) {
             when (st.phase) {
-                P.READY -> {
+                ModelPhase.READY -> {
                     if (chosen != m.id) { ActionChip("Use") { if (lang) ai.languageModel = m.id else ai.speechModel = m.id; ai.save(); com.speedo.car.ai.Assistant.onModelsChanged() }; Spacer(Modifier.width(8.dp)) }
                     ActionChip("Delete") { store.delete(m) }
                 }
-                P.DOWNLOADING -> ActionChip("Pause") { store.pause(m) }
-                P.PAUSED -> { ActionChip("Resume") { store.download(m) }; Spacer(Modifier.width(8.dp)); ActionChip("Delete") { store.delete(m) } }
-                P.FAILED -> ActionChip("Retry") { store.download(m) }
-                P.MISSING -> ActionChip("Download") { store.download(m); if (lang) ai.languageModel = m.id else ai.speechModel = m.id; ai.save() }
+                ModelPhase.DOWNLOADING -> ActionChip("Pause") { store.pause(m) }
+                ModelPhase.PAUSED -> { ActionChip("Resume") { store.download(m) }; Spacer(Modifier.width(8.dp)); ActionChip("Delete") { store.delete(m) } }
+                ModelPhase.FAILED -> ActionChip("Retry") { store.download(m) }
+                ModelPhase.MISSING -> ActionChip("Download") { store.download(m); if (lang) ai.languageModel = m.id else ai.speechModel = m.id; ai.save() }
             }
         }
     }
