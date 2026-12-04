@@ -6,6 +6,10 @@ import android.os.PowerManager
 
 /** Brings Speedo to the front with the screen on: when the car powers the phone, or the iPhone says hello. */
 object Wake {
+    /** When the charger was last plugged in, and when Speedo last came to the front (for the self-test). */
+    @Volatile var powerAt = 0L
+    @Volatile var frontAt = 0L
+
     fun bringToFront(context: Context, reason: String) {
         Glance.log("Opening Speedo: $reason")
         runCatching {

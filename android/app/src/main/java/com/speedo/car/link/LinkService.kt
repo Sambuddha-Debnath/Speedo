@@ -51,6 +51,8 @@ class LinkService : Service() {
     /** The car's USB power came on: bring Speedo to the front, like a head unit waking up. */
     private val power = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            Wake.powerAt = System.currentTimeMillis()
+            Glance.log("Charger connected")
             if (Prefs.openOnPower(context)) Wake.bringToFront(context, "the car powered the phone")
         }
     }

@@ -73,6 +73,8 @@ class IphoneLink(private val context: Context) {
     private var attemptAt = 0L
     private var discovered = false
     private var retries = 0
+    /** Times we asked the same connection again for its services (iOS shows them only once the link is encrypted). */
+    private var rediscovers = 0
 
     private val assembler = AncsResponseAssembler()
     private val events = HashMap<Long, AncsNotificationEvent>()
@@ -132,6 +134,7 @@ class IphoneLink(private val context: Context) {
         queue.clear()
         subscribed = false
         discovered = false
+        rediscovers = 0
     }
 
     fun stop() {
@@ -449,11 +452,19 @@ class IphoneLink(private val context: Context) {
             if (g.device.bondState == BluetoothDevice.BOND_NONE) {
                 status(LinkPhase.PAIRING, "Pairing… accept the request on the iPhone.")
                 g.device.createBond()
+            } else if (rediscovers < 3) {
+                // The log showed this right after reconnecting, then a full restart a minute later
+                // found them. Asking the same connection again after a few seconds is quicker.
+                rediscovers++
+                Glance.log("iPhone hasn't shown notifications or media yet; asking again ($rediscovers)")
+                attemptAt = System.currentTimeMillis()
+                main.postDelayed({ if (running && gatt == g) queue.enqueue("discover") { g.discoverServices() } }, 3_000L)
             } else {
                 status(LinkPhase.ERROR, "Connected, but this device isn't sharing iPhone notifications or media.")
             }
             return
         }
+        rediscovers = 0
         when (g.device.bondState) {
             BluetoothDevice.BOND_NONE -> {
                 status(LinkPhase.PAIRING, "Pairing… tap Pair on the iPhone, then Allow for notifications.")

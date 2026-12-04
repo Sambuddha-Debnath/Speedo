@@ -18,6 +18,7 @@ class SpeedoApp : Application() {
         val places = Prefs.places(this).let { p -> p.copy(recents = p.recents.filter { Here.kmTo(it.lat, it.lon) < Here.MAX_TRIP_KM }) }
         Glance.update { it.copy(places = places, style = Prefs.style(this)) }
         RouteClient.cacheFile = java.io.File(filesDir, "last-route.json")
+        RoadWatcher.cacheDir = java.io.File(filesDir, "roads")
         // A bigger map tile cache (200 MB) so roads already seen still draw in dead zones.
         runCatching {
             OfflineManager.getInstance(this).setMaximumAmbientCacheSize(200L * 1024 * 1024, null)

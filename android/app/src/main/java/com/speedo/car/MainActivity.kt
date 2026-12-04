@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Wake.frontAt = System.currentTimeMillis()
         widgets.startListening()
     }
 

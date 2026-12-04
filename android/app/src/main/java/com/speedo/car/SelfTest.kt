@@ -136,17 +136,21 @@ object SelfTest {
         return r.await()
     }
 
+    /** True when the last [waitFor] ended because the person tapped Skip. */
+    private var userSkipped = false
+
     /** Shows [prompt] and waits until [done] returns non-null, the person taps Skip, or [seconds] pass. */
     private suspend fun <T> waitFor(prompt: String?, seconds: Int, done: () -> T?): T? {
         done()?.let { return it }
         if (auto && prompt != null) return null
         val r = CompletableDeferred<Boolean?>()
         reply = r
+        userSkipped = false
         set(Status.RUNNING, "", prompt)
         val until = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < until) {
             done()?.let { return it }
-            if (r.isCompleted) return null
+            if (r.isCompleted) { userSkipped = true; return null }
             withTimeoutOrNull(1000) { r.await() }
         }
         return done()
@@ -344,7 +348,11 @@ object SelfTest {
             val n = waitFor("Send yourself a WhatsApp or SMS now (or ask someone to message you).", 120) {
                 st.notifications.firstOrNull { it.uid !in seen && it.category != com.speedo.core.AncsCategory.INCOMING_CALL }
             }
-            if (n != null) pass("Got “${n.title.ifBlank { n.appName }}” from ${n.appName}") else fail("No new message arrived")
+            when {
+                n != null -> pass("Got “${n.title.ifBlank { n.appName }}” from ${n.appName}")
+                userSkipped -> skip("Skipped")
+                else -> fail("No new message arrived in 2 minutes. On the iPhone: Settings → Bluetooth → ⓘ next to this phone → Share System Notifications on, and Focus off.")
+            }
         }
         step(i++) {
             if (!linked || !st.link.ancs) return@step skip("Needs the iPhone sharing notifications")
@@ -357,10 +365,16 @@ object SelfTest {
             }
         }
         step(i++) {
-            when (ask("Unplug the charger, press Home, then plug it back in. Did Speedo come back to the front by itself?", "Come back here to answer")) {
-                true -> pass("Comes up on power")
-                false -> fail("Didn't come up on power")
-                null -> skip("Skipped")
+            if (auto) return@step skip("Needs the person")
+            val t0 = System.currentTimeMillis()
+            val back = waitFor("Press Home, then unplug the charger and plug it back in. Speedo should come back to the front by itself within a few seconds.", 90) {
+                if (Wake.powerAt > t0 && Wake.frontAt > Wake.powerAt) true else null
+            }
+            when {
+                back == true -> pass("Came to the front ${(Wake.frontAt - Wake.powerAt) / 1000} s after the charger was plugged in")
+                userSkipped -> skip("Skipped")
+                Wake.powerAt <= t0 -> fail("Android never told Speedo the charger was plugged in. On realme: Settings → Battery → Speedo → allow background activity and Auto launch.")
+                else -> fail("Charger seen, but Android didn't let Speedo come to the front. Turn on Display over other apps and realme's Auto launch for Speedo.")
             }
         }
         step(i++) {

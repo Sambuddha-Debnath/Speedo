@@ -41,8 +41,11 @@ object LogFiles {
             early.forEach { append(APP, it + "\n") }
             CrashLog.read(context)?.let { append(APP, "Last crash:\n$it\n") }
         }
-        main.postDelayed(tick, 60_000L)
+        main.postDelayed(tick, untilNextMinute())
     }
+
+    /** Lines up the state line on the minute, so a late tick (phone asleep) doesn't push the rest later. */
+    private fun untilNextMinute() = 60_000L - System.currentTimeMillis() % 60_000L + 500L
 
     /** Called by [Glance.log] for every line. */
     fun line(message: String) {
@@ -89,7 +92,7 @@ object LogFiles {
                 append(APP, "$stamp  ${stateLine()}\n")
                 if (appDirty) export(c, APP)
             }
-            main.postDelayed(this, 60_000L)
+            main.postDelayed(this, untilNextMinute())
         }
     }
 
