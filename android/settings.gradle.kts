@@ -20,3 +20,4 @@ include(":app")
 // module so their private copies of ggml never meet.
 include(":llm")
 include(":stt")
+include(":obdprobe")

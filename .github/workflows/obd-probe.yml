@@ -1,0 +1,64 @@
+name: OBD probe APK
+
+# Builds the stand-alone "Speedo OBD probe" app (android/obdprobe), separate from Speedo itself,
+# and publishes it to the prerelease obd-probe-latest.
+on:
+  push:
+    branches: [claude/project-thread-p64aju, speedo-apk]
+    paths:
+      - "android/obdprobe/**"
+      - "android/core/**"
+      - ".github/workflows/obd-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: obd-probe
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests and probe APK
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew --no-daemon :core:test :obdprobe:assembleDebug 2>&1 | tee build.log
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          lines=$(grep -E '^e: |error:|FAILED|What went wrong|^> |Exception|expected:' build.log | grep -v '^> Task' | head -80 || true)
+          if [ -z "$lines" ]; then lines=$(tail -60 build.log); fi
+          msg=$(printf '%s\n' "$lines" | sed -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=OBD probe build failed::${msg}"
+
+      - name: Publish probe APK
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp obdprobe/build/outputs/apk/debug/obdprobe-debug.apk speedo-obd-probe.apk
+          notes="OBD probe build ${GITHUB_RUN_NUMBER} from commit ${GITHUB_SHA::7}. A small separate app: it does not change Speedo."
+          if ! gh release view obd-probe-latest >/dev/null 2>&1; then
+            gh release create obd-probe-latest --prerelease --target "${GITHUB_SHA}" \
+              --title "Speedo OBD probe (latest)" --notes "$notes"
+          fi
+          gh release upload obd-probe-latest speedo-obd-probe.apk --clobber
+          gh release edit obd-probe-latest --notes "$notes"
+          echo "::notice title=Probe published::https://github.com/${GITHUB_REPOSITORY}/releases/download/obd-probe-latest/speedo-obd-probe.apk"
