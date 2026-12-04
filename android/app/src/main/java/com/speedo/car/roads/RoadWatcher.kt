@@ -23,6 +23,8 @@ object RoadWatcher {
     private val worker = Executors.newSingleThreadExecutor()
     private val busy = AtomicBoolean(false)
     @Volatile private var ways: List<RoadWay> = emptyList()
+    /** Roads around the car (about 900 m), for the Location HUD's glimpse of the map. */
+    val nearbyWays: List<RoadWay> get() = ways
     @Volatile private var cameras: List<SpeedCamera> = emptyList()
     @Volatile private var center: LatLon? = null
     private var lastAttempt = 0L

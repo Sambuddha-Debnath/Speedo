@@ -3,6 +3,9 @@ package com.speedo.car.ui
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.StrokeCap
 import android.content.Context
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,14 +60,14 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Choices for the Location screen, set from Settings → Location; kept every drive. */
+
+/** Choices for the Location screen, set from Settings and the scene switch; kept every drive. */
 object LocationSetup {
     val scenes = listOf("Terrain", "Map", "Plain")
     val compassModes = listOf("Degrees", "Letters", "Off")
 
     var scene by mutableStateOf("Terrain")
     var compass by mutableStateOf("Degrees")
-    var showCoords by mutableStateOf(true)
     var climbPct by mutableStateOf(3)
     var savePin by mutableStateOf(true)
     var doubleTapTurn by mutableStateOf(true)
@@ -72,7 +75,6 @@ object LocationSetup {
     fun load(c: Context) {
         scene = Prefs.str(c, "loc_scene", "Terrain").takeIf { it in scenes } ?: "Terrain"
         compass = Prefs.str(c, "loc_compass", "Degrees").takeIf { it in compassModes } ?: "Degrees"
-        showCoords = Prefs.bool(c, "loc_coords", true)
         climbPct = Prefs.int(c, "loc_climb", 3)
         savePin = Prefs.bool(c, "loc_save", true)
         doubleTapTurn = Prefs.bool(c, "loc_double_tap", true)
@@ -81,318 +83,273 @@ object LocationSetup {
     fun save(c: Context) {
         Prefs.setStr(c, "loc_scene", scene)
         Prefs.setStr(c, "loc_compass", compass)
-        Prefs.setBool(c, "loc_coords", showCoords)
         Prefs.setInt(c, "loc_climb", climbPct)
         Prefs.setBool(c, "loc_save", savePin)
         Prefs.setBool(c, "loc_double_tap", doubleTapTurn)
     }
 
     fun reset() {
-        scene = "Terrain"; compass = "Degrees"; showCoords = true; climbPct = 3; savePin = true; doubleTapTurn = true
+        scene = "Terrain"; compass = "Degrees"; climbPct = 3; savePin = true; doubleTapTurn = true
     }
 }
 
+
 /**
- * Location: where you are, how high, which way. Left: the next turn (or the trip), speed against
- * the limit, music. Right: a compass strip over a terrain scene drawn from this drive's climb.
+ * Location: the scene fills the screen. Speed and limit top left; altitude and the weather
+ * stacked top right; music as a see-through block bottom left; the scene switch bottom right.
+ * While navigating, the next turn sits in the centre like a head-up display, and a glimpse of the
+ * roads around the turn fades in when it is 50 m away.
  */
 @Composable
 fun LocationScreen(state: GlanceState) {
-    SplitRow("location",
-        left = { m ->
-            Column(m.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                LocationHeader(state)
-                val nav = state.nav
-                if (nav != null) NavStrip(nav, Modifier.fillMaxWidth()) else TripStrip(state, Modifier.fillMaxWidth())
-                SpeedCard(state, Modifier.fillMaxWidth().weight(1f))
-                Ribbon(state.nowPlaying, state.link)
-            }
-        },
-        right = { m -> ScenePanel(state, m.padding(top = 8.dp, bottom = 8.dp, end = 8.dp)) },
-    )
-}
-
-@Composable
-private fun LocationHeader(state: GlanceState) {
-    val now = rememberNow(10_000)
-    Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(Units.clock(now), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(10.dp))
-        Text("Location", color = Palette.muted, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        val acc = state.gps?.accuracy
-        StatusDot(if (acc == null) Palette.bad else if (acc <= 15) Palette.good else Palette.warn, 8.dp)
-        Spacer(Modifier.width(6.dp))
-        Text(acc?.let { "GPS ±${it.roundToInt()} m" } ?: "No GPS", color = Palette.muted, fontSize = 13.sp)
-    }
-}
-
-/** The next turn in one strip, with arrival and how much of the route is done. */
-@Composable
-private fun NavStrip(nav: NavState, modifier: Modifier) {
-    val route = nav.route
-    val p = nav.progress
-    val step = if (route != null && p != null) route.steps.getOrNull(p.nextStep) else route?.steps?.getOrNull(1)
-    val remainingM = p?.remainingM ?: route?.distanceM
-    val remainingS = p?.remainingS ?: route?.durationS
-    val arrival = nav.arrivalAtMillis ?: remainingS?.let { System.currentTimeMillis() + (it * 1000).toLong() }
-    val done = if (route != null && remainingM != null && route.distanceM > 0) (1 - remainingM / route.distanceM).toFloat().coerceIn(0f, 1f) else 0f
-    Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Palette.panel)
-            .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = {
-                    if (LocationSetup.doubleTapTurn) { Ui.fullMap = true; Ui.screen = Screen.HOME }
-                })
-            }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val guiding = step != null && (nav.phase == NavPhase.GUIDING || nav.phase == NavPhase.ARRIVED || nav.phase == NavPhase.REROUTING)
-            if (guiding) {
-                ManeuverArrow(if (nav.phase == NavPhase.ARRIVED) ManeuverKind.ARRIVE else step!!.kind, Palette.accent, 44.dp)
-                Spacer(Modifier.width(12.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    if (!guiding) nav.destination.label() else if (nav.phase == NavPhase.ARRIVED) "Arrived" else Instructions.shortDistance(p?.distanceToNextM ?: step!!.distanceM),
-                    color = Palette.text, fontSize = if (guiding) 30.sp else 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    if (!guiding) nav.message ?: "Finding a route…" else if (nav.phase == NavPhase.REROUTING) "Rerouting…" else step!!.instruction,
-                    color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(arrival?.let { Units.clock(it) } ?: "–", color = Palette.good, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text(remainingM?.let { Instructions.shortDistance(it) } ?: "", color = Palette.muted, fontSize = 12.sp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(Palette.panel2)) {
-            Box(Modifier.fillMaxWidth(done).fillMaxHeight().background(Palette.accent))
-        }
-    }
-}
-
-/** When not navigating: this drive so far and the road you're on. */
-@Composable
-private fun TripStrip(state: GlanceState, modifier: Modifier) {
-    val t = state.vehicle.trip
-    Row(
-        modifier.height(64.dp).clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(state.roadName ?: "This drive", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${"%.1f".format(Locale.US, t.distanceKm)} km · ${(t.movingSeconds / 60).roundToInt()} min moving", color = Palette.muted, fontSize = 13.sp)
-        }
-        Text(
-            "Where to?", color = Palette.onAccent, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(Palette.accent).clickable { Ui.screen = Screen.HOME; Ui.openSearch() }.padding(horizontal = 14.dp, vertical = 9.dp),
-        )
-    }
-}
-
-/** Big speed beside the limit sign, with a bar showing how close to the limit you are. */
-@Composable
-private fun SpeedCard(state: GlanceState, modifier: Modifier) {
     val v = state.vehicle
-    val speed = v.speedKmh
-    val limit = state.speedLimitKmh
-    val over = if (speed != null && limit != null) speed - limit else null
-    val alert = AlertSetup.over(speed, limit)
-    val color = when {
-        alert == null -> Palette.text
-        alert > 10 -> Palette.bad
-        else -> Palette.warn
-    }
-    Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(Palette.panel).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(Units.speed(speed), color = color, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
-            Text(" " + Units.speedUnit, color = Palette.muted, fontSize = 15.sp, modifier = Modifier.weight(1f).padding(top = 18.dp))
-            limit?.let { LimitSign(Units.limit(it), 62.dp) }
-        }
-        Spacer(Modifier.height(8.dp))
-        val top = maxOf((limit ?: 60) * 1.3, (speed ?: 0.0) + 5)
-        Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-            val h = 6.dp.toPx()
-            val y = (size.height - h) / 2
-            drawRoundRect(Palette.colors.panel2, Offset(0f, y), androidx.compose.ui.geometry.Size(size.width, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
-            val sx = ((speed ?: 0.0) / top).toFloat().coerceIn(0f, 1f) * size.width
-            drawRoundRect(if (color == Palette.colors.text) Palette.colors.accent else color, Offset(0f, y), androidx.compose.ui.geometry.Size(sx, h), androidx.compose.ui.geometry.CornerRadius(h / 2))
-            limit?.let {
-                val lx = (it / top).toFloat() * size.width
-                drawRect(Palette.colors.text, Offset(lx - 1.5.dp.toPx(), 0f), androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row {
-            Text(
-                when {
-                    over == null -> if (state.roadName != null) "No limit in map data" else "Limit unknown here"
-                    over > 0.5 -> "${over.roundToInt()} over the limit"
-                    else -> "${(-over).roundToInt()} below the limit"
-                },
-                color = if (alert != null) color else Palette.muted, fontSize = 13.sp, modifier = Modifier.weight(1f),
-            )
-            val t = v.trip
-            Text(
-                "Top ${t.maxSpeedKmh.roundToInt()} · Avg ${if (t.movingSeconds > 30) t.averageKmh.roundToInt().toString() else "–"}",
-                color = Palette.muted, fontSize = 13.sp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ScenePanel(state: GlanceState, modifier: Modifier) {
-    val v = state.vehicle
-    val night = Palette.colors.dark
     val elevation by Trips.elevation.collectAsState()
     val weather by com.speedo.car.weather.Outdoors.weather.collectAsState()
     val ahead by com.speedo.car.weather.Outdoors.ahead.collectAsState()
     val aheadShift = ahead?.let { a -> (state.nav?.progress?.alongM ?: a.fromAlongM) - a.fromAlongM } ?: 0.0
+    val themeDark = Palette.colors.dark
+    val w = weather
+    val now = System.currentTimeMillis()
+    val skyDark = if (LocationSetup.scene == "Map") themeDark
+        else if (w?.sunrise != null && w.sunset != null) now !in w.sunrise..w.sunset else themeDark
+    val ink = if (LocationSetup.scene == "Map") Palette.text else if (skyDark) Color.White else Color(0xFF0E1113)
+    val glass = if (skyDark) Color(0x8C111416) else Color(0xB8FFFFFF)
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Palette.panel)) {
-        if (LocationSetup.compass != "Off") CompassStrip(v.headingDeg, LocationSetup.compass == "Letters", Modifier.fillMaxWidth().height(44.dp))
-        Box(Modifier.fillMaxWidth().weight(1f)) {
-            when (LocationSetup.scene) {
-                "Map" -> {
-                    val map = rememberMapHolder()
-                    MapPanel(map, state.destination, Modifier.fillMaxSize(), route = state.nav?.route?.geometry, guiding = state.nav != null, night = state.night)
-                }
-                "Terrain" -> Landscape(elevation, weather, ahead, aheadShift, night, v.gradePct, Modifier.fillMaxSize())
-                else -> Unit
+
+    Box(Modifier.fillMaxSize().background(if (skyDark) Color(0xFF0B1118) else Color(0xFFBFE0F5))) {
+        when (LocationSetup.scene) {
+            "Map" -> {
+                val map = rememberMapHolder()
+                MapPanel(map, state.destination, Modifier.fillMaxSize(), route = state.nav?.route?.geometry, guiding = state.nav != null, night = state.night)
             }
-            val skyDark = night || weather?.let { w -> val now = System.currentTimeMillis(); w.sunset != null && w.sunrise != null && now !in w.sunrise!!..w.sunset!! } == true
-            val sceneText = if (LocationSetup.scene != "Terrain") Palette.text else if (skyDark) Color.White else Color(0xFF0E1113)
-            val w = weather
-            if (w != null && LocationSetup.scene != "Map") WeatherStrip(w, skyDark, Modifier.align(Alignment.TopStart).fillMaxWidth().padding(10.dp))
-            Column(
-                Modifier.align(Alignment.TopStart).padding(start = 16.dp, end = 16.dp, top = if (w != null && LocationSetup.scene != "Map") 64.dp else 16.dp)
-                    .then(if (LocationSetup.scene == "Map") Modifier.clip(RoundedCornerShape(14.dp)).background(Palette.panel.copy(alpha = 0.85f)).padding(10.dp) else Modifier),
-            ) {
-                Text("Altitude", color = sceneText.copy(alpha = 0.75f), fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(Units.altitude(v.altitudeM), color = sceneText, fontSize = 52.sp, fontWeight = FontWeight.Bold, lineHeight = 52.sp)
-                    Text(" " + Units.altitudeUnit, color = sceneText.copy(alpha = 0.75f), fontSize = 18.sp, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                val start = elevation.firstOrNull()?.second
-                val alt = v.altitudeM
-                if (start != null && alt != null && elevation.size > 2) {
-                    val d = (alt - start).roundToInt()
-                    Text("${if (d >= 0) "+" else "−"}${abs(d)} m since you set off", color = sceneText.copy(alpha = 0.85f), fontSize = 14.sp)
-                }
-                val g = v.gradePct
-                if (g != null && abs(g) >= LocationSetup.climbPct) {
-                    Spacer(Modifier.height(6.dp))
-                    val band = com.speedo.core.TerrainMath.band(g)
-                    Text(
-                        "${if (g > 0) "+" else "−"}${abs(g).roundToInt()}% " + when {
-                            band == com.speedo.core.TerrainMath.Band.STEEP -> if (g > 0) "steep climb" else "steep descent"
-                            g > 0 -> "climbing"
-                            else -> "descending"
-                        },
-                        color = if (band == com.speedo.core.TerrainMath.Band.FLAT) sceneText else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                            .background(if (band == com.speedo.core.TerrainMath.Band.FLAT) sceneText.copy(alpha = 0.12f) else gradeColor(g, false))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    )
-                }
-            }
+            "Plain" -> Landscape(emptyList(), w, null, 0.0, skyDark, null, Modifier.fillMaxSize(), road = false)
+            else -> Landscape(elevation, w, ahead, aheadShift, skyDark, v.gradePct, Modifier.fillMaxSize())
+        }
+
+        // Top left: speed against the limit, and the heading.
+        SpeedBlock(state, glass, ink, Modifier.align(Alignment.TopStart).padding(start = 36.dp, top = 12.dp))
+
+        // Top right: altitude, then the weather, staggered as short lines.
+        AltitudeWeather(state, elevation, w, ink, Modifier.align(Alignment.TopEnd).padding(end = 18.dp, top = 12.dp))
+
+        // Centre: the next turn, head-up style.
+        state.nav?.let { HudTurn(it, state, skyDark, Modifier.align(Alignment.Center)) }
+
+        // Bottom left: music as a see-through block.
+        MusicBlock(state.nowPlaying, state.link, Modifier.align(Alignment.BottomStart).padding(start = 36.dp, bottom = 12.dp).width(240.dp), glass = glass, ink = ink)
+
+        // Bottom centre: arrival while navigating, else this trip's climb; then the next climb ahead.
+        Column(Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val climb = ahead?.climb?.takeIf { it.startM + it.lengthM > aheadShift && it.startM - aheadShift < 3_000 }
             if (climb != null && LocationSetup.scene == "Terrain") {
                 val inM = (climb.startM - aheadShift).coerceAtLeast(0.0)
-                Column(
-                    Modifier.align(Alignment.TopEnd).padding(end = 12.dp, top = if (w != null) 64.dp else 12.dp)
-                        .clip(RoundedCornerShape(12.dp)).background(if (skyDark) Color(0xD9111416) else Color(0xE6FFFFFF))
-                        .border(1.dp, Color(0xFFF5B400), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    Text(if (inM < 50) "Climbing now" else "Climb ahead in ${Units.distance(inM / 1000)} ${Units.distanceUnit}", color = if (skyDark) Color(0xFFF5B400) else Color(0xFF7A5300), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Text("+${climb.gainM.roundToInt()} m over ${Units.distance(climb.lengthM / 1000)} ${Units.distanceUnit} · up to ${climb.maxGradePct.roundToInt()}%", color = if (skyDark) Color.White else Color(0xFF0E1113), fontSize = 14.sp)
-                }
-            }
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val chipBg = if (skyDark) Color(0xCC0F1418) else Color(0xE6FFFFFF)
-                val chipLine = if (skyDark) Color(0x33FFFFFF) else Color(0x220E1113)
-                val gps = state.gps
-                val a = ahead
-                if (LocationSetup.showCoords && gps != null && a == null) {
-                    SceneChip(chipBg, chipLine, String.format(Locale.US, "%.4f° %s, %.4f° %s", abs(gps.lat), if (gps.lat >= 0) "N" else "S", abs(gps.lon), if (gps.lon >= 0) "E" else "W"))
-                }
-                if (elevation.size > 2) {
-                    val (up, down) = remember(elevation.size) { com.speedo.core.TerrainMath.climbDescent(elevation.map { it.second }, 2.0) }
-                    SceneChip(chipBg, chipLine, "This trip ↑ ${up.roundToInt()} m · ↓ ${down.roundToInt()} m")
-                }
-                if (a != null) SceneChip(chipBg, chipLine, "To destination ↑ ${a.upToEndM.roundToInt()} m · ↓ ${a.downToEndM.roundToInt()} m")
-                Spacer(Modifier.weight(1f))
-                if (LocationSetup.savePin) {
-                    Row(
-                        Modifier.height(40.dp).clip(RoundedCornerShape(12.dp)).background(chipBg).border(1.dp, chipLine, RoundedCornerShape(12.dp))
-                            .clickable { toast = Controls.saveHere()?.let { "Saved: ${it.label()}" } ?: "No GPS fix yet" }
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        SvgIcon(Icon.PIN_PLUS, Palette.text, 18.dp)
-                        // Short when the trip and destination chips need the room.
-                        if (ahead == null) Text("Save this spot", color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                    }
-                }
-            }
-            toast?.let {
-                Text(
-                    it, color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(14.dp).clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(horizontal = 12.dp, vertical = 8.dp),
+                GlassChip(
+                    (if (inM < 50) "Climbing now: " else "Climb in ${Units.distance(inM / 1000)} ${Units.distanceUnit}: ") +
+                        "+${climb.gainM.roundToInt()} m, up to ${climb.maxGradePct.roundToInt()}%",
+                    glass, if (skyDark) Color(0xFFF5B400) else Color(0xFF7A5300),
                 )
             }
+            val nav = state.nav
+            val a = ahead
+            if (nav != null) {
+                val p = nav.progress
+                val arrival = nav.arrivalAtMillis ?: p?.remainingS?.let { now + (it * 1000).toLong() }
+                GlassChip(
+                    listOfNotNull(
+                        arrival?.let { Units.clock(it) },
+                        p?.remainingS?.let { "${(it / 60).roundToInt()} min" },
+                        p?.remainingM?.let { Instructions.shortDistance(it) },
+                        a?.let { "↑ ${it.upToEndM.roundToInt()} m ↓ ${it.downToEndM.roundToInt()} m" },
+                    ).joinToString(" · "),
+                    glass, ink,
+                )
+            } else if (elevation.size > 2 && LocationSetup.scene != "Plain") {
+                val (up, down) = remember(elevation.size) { com.speedo.core.TerrainMath.climbDescent(elevation.map { it.second }, 2.0) }
+                GlassChip("This trip ↑ ${up.roundToInt()} m · ↓ ${down.roundToInt()} m", glass, ink)
+            }
+        }
+
+        // Bottom right: switch the scene; save this spot.
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (LocationSetup.savePin) {
+                Box(
+                    Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(glass)
+                        .clickable { toast = Controls.saveHere()?.let { "Saved: ${it.label()}" } ?: "No GPS fix yet" },
+                    contentAlignment = Alignment.Center,
+                ) { SvgIcon(Icon.PIN_PLUS, ink, 22.dp) }
+            }
+            val c = androidx.compose.ui.platform.LocalContext.current
+            Row(Modifier.clip(RoundedCornerShape(16.dp)).background(glass).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                LocationSetup.scenes.forEach { s ->
+                    val on = s == LocationSetup.scene
+                    Text(
+                        if (s == "Plain") "Sky" else s, color = if (on) (if (skyDark || LocationSetup.scene == "Map" && themeDark) Color(0xFF0E1113) else Color.White) else ink,
+                        fontSize = 15.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.height(44.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (on) (if (skyDark || LocationSetup.scene == "Map" && themeDark) Color(0xFFF2F4F5) else Color(0xFF0E1113)) else Color.Transparent)
+                            .clickable { LocationSetup.scene = s; LocationSetup.save(c) }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                    )
+                }
+            }
+        }
+        toast?.let {
+            Text(
+                it, color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 76.dp).clip(RoundedCornerShape(16.dp)).background(Palette.panel).padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun SceneChip(bg: Color, line: Color, text: String) = Text(
-    text, color = Palette.text, fontSize = 13.sp, maxLines = 1,
-    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(bg).border(1.dp, line, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 8.dp),
+private fun GlassChip(text: String, glass: Color, ink: Color) = Text(
+    text, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+    modifier = Modifier.widthIn(max = 380.dp).clip(RoundedCornerShape(12.dp)).background(glass).padding(horizontal = 12.dp, vertical = 8.dp),
 )
 
-/** A strip of compass ticks that slides with the heading; the heading sits in the middle. */
+/** Speed beside the limit sign, coloured when over; the heading underneath. */
 @Composable
-private fun CompassStrip(heading: Double?, letters: Boolean, modifier: Modifier) {
-    val names = mapOf(0 to "N", 45 to "NE", 90 to "E", 135 to "SE", 180 to "S", 225 to "SW", 270 to "W", 315 to "NW")
-    BoxWithConstraints(modifier.clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Palette.panel)) {
-        val h = heading ?: 0.0
-        val span = 150.0 // degrees shown across the strip
-        val pxPerDeg = maxWidth.value / span
-        val start = ((h - span / 2) / 15).toInt() * 15 - 15
-        var d = start
-        while (d <= h + span / 2 + 15) {
-            val norm = ((d % 360) + 360) % 360
-            val x = ((d - h) * pxPerDeg + maxWidth.value / 2).toFloat()
-            val label = names[norm] ?: if (!letters && norm % 30 == 0) norm.toString() else "·"
-            if (abs(d - h) > 18) {
-                Text(
-                    label, color = if (names.containsKey(norm)) Palette.text else Palette.muted, fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (x - 10).dp).width(20.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1,
-                )
+private fun SpeedBlock(state: GlanceState, glass: Color, ink: Color, modifier: Modifier) {
+    val v = state.vehicle
+    val speed = v.speedKmh
+    val limit = state.speedLimitKmh
+    val alert = AlertSetup.over(speed, limit)
+    val color = when { alert == null -> ink; alert > 10 -> Palette.bad; else -> Palette.warn }
+    Column(modifier.clip(RoundedCornerShape(22.dp)).background(glass).padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Text(Units.speed(speed), color = color, fontSize = 64.sp, fontWeight = FontWeight.Bold, lineHeight = 62.sp)
+                Text(Units.speedUnit, color = ink.copy(alpha = 0.75f), fontSize = 14.sp)
             }
-            d += 15
+            limit?.let { Spacer(Modifier.width(14.dp)); LimitSign(Units.limit(it), 60.dp) }
         }
-        Text(
-            heading?.let { "${HomeSetupCompass(it)} ${it.roundToInt()}°" } ?: "Heading –",
-            color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(Alignment.Center).background(Palette.panel).padding(horizontal = 8.dp),
-        )
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(1.dp).background(Palette.line))
+        if (LocationSetup.compass != "Off") v.headingDeg?.let { h ->
+            Text(
+                if (LocationSetup.compass == "Letters") Tile.compass(h) else "${Tile.compass(h)} ${h.roundToInt()}°",
+                color = ink.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.Medium,
+            )
+        }
     }
 }
 
-private fun HomeSetupCompass(deg: Double) = Tile.compass(deg)
+/** Altitude, gain since setting off and grade; then temperature and the weather in short lines. */
+@Composable
+private fun AltitudeWeather(state: GlanceState, elevation: List<Pair<Double, Double>>, w: com.speedo.car.weather.Weather?, ink: Color, modifier: Modifier) {
+    val v = state.vehicle
+    val soft = ink.copy(alpha = 0.8f)
+    val shadow = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(if (ink == Color.White) Color(0x99000000) else Color(0x66FFFFFF), Offset(0f, 1f), 6f))
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Text("Altitude", color = soft, fontSize = 13.sp, style = shadow)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(Units.altitude(v.altitudeM), color = ink, fontSize = 46.sp, fontWeight = FontWeight.Bold, lineHeight = 46.sp, style = shadow)
+            Text(" " + Units.altitudeUnit, color = soft, fontSize = 17.sp, modifier = Modifier.padding(bottom = 5.dp), style = shadow)
+        }
+        val start = elevation.firstOrNull()?.second
+        val alt = v.altitudeM
+        if (start != null && alt != null && elevation.size > 2) {
+            val d = (alt - start).roundToInt()
+            Text("${if (d >= 0) "+" else "−"}${abs(d)} m since you set off", color = soft, fontSize = 14.sp, style = shadow)
+        }
+        val g = v.gradePct
+        if (g != null && abs(g) >= LocationSetup.climbPct) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${if (g > 0) "+" else "−"}${abs(g).roundToInt()}% ${if (g > 0) "climbing" else "descending"}",
+                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(gradeColor(g, false)).padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        if (w != null) {
+            Spacer(Modifier.height(10.dp))
+            Text("${Units.temp(w.tempC)}°", color = ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp, style = shadow)
+            Text(w.sky.label, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, style = shadow)
+            w.alert?.let {
+                Text(it, color = Color(0xFF1F1600), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 3.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFF5B400)).padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+            listOfNotNull(
+                listOfNotNull(w.feelsC?.let { "Feels ${Units.temp(it)}°" }, w.rainChancePct?.takeIf { w.alert == null }?.let { "Rain $it%" }).joinToString(" · ").ifBlank { null },
+                listOfNotNull(w.windKmh?.let { "Wind ${it.roundToInt()}" }, w.aqi?.let { "Air $it ${w.airWord?.lowercase() ?: ""}".trim() }).joinToString(" · ").ifBlank { null },
+                listOfNotNull(w.sunrise?.let { "Sunrise" to it }, w.sunset?.let { "Sunset" to it }).filter { it.second > System.currentTimeMillis() }
+                    .minByOrNull { it.second }?.let { "${it.first} ${Units.clock(it.second)}" },
+            ).forEach { Text(it, color = soft, fontSize = 14.sp, style = shadow) }
+        }
+    }
+}
+
+/** Where the map glimpse appears: this close to the turn. */
+private const val HUD_MAP_M = 50.0
+
+/**
+ * The next turn in the middle of the scene, translucent like a car's head-up display. From
+ * [HUD_MAP_M] before the turn until it is done, the roads around the turn fade in behind it.
+ */
+@Composable
+private fun HudTurn(nav: NavState, state: GlanceState, dark: Boolean, modifier: Modifier) {
+    val route = nav.route ?: return
+    val p = nav.progress ?: return
+    val step = route.steps.getOrNull(p.nextStep) ?: return
+    if (nav.phase != NavPhase.GUIDING && nav.phase != NavPhase.ARRIVED && nav.phase != NavPhase.REROUTING) return
+    val dist = p.distanceToNextM
+    val near = dist <= HUD_MAP_M
+    val glimpse by androidx.compose.animation.core.animateFloatAsState(if (near) 1f else 0f, androidx.compose.animation.core.tween(500), label = "glimpse")
+    val bg = if (dark) Color(0x6B0C121A) else Color(0x80FFFFFF)
+    val ink = if (dark) Color.White else Color(0xFF0E1113)
+    Box(
+        modifier.size(width = 380.dp, height = if (glimpse > 0f) 230.dp else 120.dp)
+            .clip(RoundedCornerShape(28.dp)).background(bg)
+            .border(1.dp, if (dark) Color(0x29FFFFFF) else Color(0x220E1113), RoundedCornerShape(28.dp)),
+    ) {
+        if (glimpse > 0f) {
+            val ways = com.speedo.car.roads.RoadWatcher.nearbyWays
+            val here = state.gps?.let { com.speedo.core.LatLon(it.lat, it.lon) }
+            val accent = Palette.accent
+            Canvas(Modifier.fillMaxSize().alpha(0.75f * glimpse)) {
+                val center = step.location
+                val heading = p.routeBearing ?: 0.0
+                val mPerPx = 220.0 / size.width // about 220 m across
+                val cosLat = kotlin.math.cos(Math.toRadians(center.lat))
+                val rot = Math.toRadians(-heading)
+                fun pt(ll: com.speedo.core.LatLon): Offset {
+                    val dx = (ll.lon - center.lon) * 111_320.0 * cosLat
+                    val dy = (ll.lat - center.lat) * 110_540.0
+                    val rx = dx * kotlin.math.cos(rot) - dy * kotlin.math.sin(rot)
+                    val ry = dx * kotlin.math.sin(rot) + dy * kotlin.math.cos(rot)
+                    return Offset((size.width / 2 + rx / mPerPx).toFloat(), (size.height * 0.45f - ry / mPerPx).toFloat())
+                }
+                val road = if (dark) Color(0xFF8FA3B8) else Color(0xFF5A646B)
+                ways.forEach { way ->
+                    if (way.points.size < 2) return@forEach
+                    val wide = way.highway in setOf("primary", "secondary", "trunk", "motorway", "tertiary")
+                    val path = Path()
+                    way.points.forEachIndexed { i, ll -> val o = pt(ll); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                    drawPath(path, road.copy(alpha = 0.7f), style = Stroke(if (wide) 12.dp.toPx() else 6.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+                val g = route.geometry
+                val along = com.speedo.core.TerrainMath.sampleAlong(g, (p.alongM - 150).coerceAtLeast(0.0), 15.0, 30)
+                if (along.size >= 2) {
+                    val path = Path()
+                    along.forEachIndexed { i, ll -> val o = pt(ll); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                    drawPath(path, accent, style = Stroke(8.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+                (p.snapped ?: here)?.let { car ->
+                    val o = pt(car)
+                    val s = 9.dp.toPx()
+                    val arrow = Path().apply { moveTo(o.x, o.y - s * 1.3f); lineTo(o.x + s, o.y + s); lineTo(o.x, o.y + s * 0.5f); lineTo(o.x - s, o.y + s); close() }
+                    drawPath(arrow, Color.White)
+                }
+            }
+        }
+        Row(Modifier.align(Alignment.TopStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            ManeuverArrow(if (nav.phase == NavPhase.ARRIVED) ManeuverKind.ARRIVE else step.kind, ink, 60.dp)
+            Spacer(Modifier.width(12.dp))
+            Column {
+                val textShadow = androidx.compose.ui.text.TextStyle(shadow = androidx.compose.ui.graphics.Shadow(if (dark) Color(0x99000000) else Color(0x99FFFFFF), Offset(0f, 1f), 8f))
+                Text(if (nav.phase == NavPhase.ARRIVED) "Arrived" else Instructions.shortDistance(dist), color = ink, fontSize = 44.sp, fontWeight = FontWeight.Bold, lineHeight = 44.sp, style = textShadow)
+                Text(if (nav.phase == NavPhase.REROUTING) "Rerouting…" else step.instruction, color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, style = textShadow)
+            }
+        }
+    }
+}

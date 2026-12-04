@@ -463,7 +463,6 @@ private fun ColumnScope.LocationSection() {
     Header("Location screen", "Where you are, how high, which way", { LocationSetup.reset(); save() })
     ChoiceRow("Scene", null, LocationSetup.scenes, LocationSetup.scene) { LocationSetup.scene = it; save() }
     ChoiceRow("Compass strip", null, LocationSetup.compassModes, LocationSetup.compass) { LocationSetup.compass = it; save() }
-    ToggleRow("Show coordinates", null, LocationSetup.showCoords) { LocationSetup.showCoords = it; save() }
     StepRow("Climbing badge", "Shows when the road is steeper than", "${LocationSetup.climbPct}", "%",
         { LocationSetup.climbPct = (LocationSetup.climbPct - 1).coerceAtLeast(1); save() }, { LocationSetup.climbPct = (LocationSetup.climbPct + 1).coerceAtMost(15); save() })
     ToggleRow("Save-this-spot button", null, LocationSetup.savePin) { LocationSetup.savePin = it; save() }

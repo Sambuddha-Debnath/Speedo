@@ -94,9 +94,61 @@ fun HomeScreen(state: GlanceState) {
             if (HomeSetup.editing) EditPanel(state, Modifier.fillMaxSize())
         } }
     SplitRow("home", showLeft = !Ui.fullMap,
-        left = { m -> Dash(state, m.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), toggleFull) },
+        left = { m ->
+            androidx.compose.foundation.layout.BoxWithConstraints(m.padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                if (maxWidth < 240.dp) EssentialsDash(state, Modifier.fillMaxSize(), toggleFull)
+                else Dash(state, Modifier.fillMaxSize(), toggleFull)
+            }
+        },
         right = { m -> mapArea(m) },
     )
+}
+
+/**
+ * The dash at its narrowest: only what matters at a glance. Navigating: the next turn, speed with
+ * the limit, and arrival. Otherwise: speed, limit and the road. A ringing call still shows.
+ */
+@Composable
+private fun EssentialsDash(state: GlanceState, modifier: Modifier, onDoubleTapTurn: () -> Unit) {
+    val nav = state.nav
+    val call = state.call?.takeIf { IphoneSetup.callsOnHome }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (call != null) { CallCard(call, Modifier.fillMaxWidth().weight(1f)); return@Column }
+        val route = nav?.route
+        val p = nav?.progress
+        val step = if (route != null && p != null) route.steps.getOrNull(p.nextStep) else null
+        if (nav != null && step != null) {
+            Column(
+                Modifier.fillMaxWidth().weight(1.3f).clip(RoundedCornerShape(20.dp)).background(Palette.accent)
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { onDoubleTapTurn() }) }.padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+            ) {
+                ManeuverArrow(step.kind, Palette.onAccent, 52.dp)
+                Text(com.speedo.core.Instructions.shortDistance(p?.distanceToNextM ?: step.distanceM), color = Palette.onAccent, fontSize = 32.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(step.instruction, color = Palette.onAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(20.dp)).background(Palette.panel).padding(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
+            Text(Units.speed(state.vehicle.speedKmh), color = Palette.text, fontSize = 50.sp, fontWeight = FontWeight.Bold, lineHeight = 50.sp)
+            Text(Units.speedUnit, color = Palette.muted, fontSize = 13.sp)
+            state.speedLimitKmh?.let { Spacer(Modifier.height(6.dp)); LimitSign(Units.limit(it), 54.dp) }
+        }
+        if (nav != null) {
+            val arrival = nav.arrivalAtMillis ?: nav.progress?.remainingS?.let { System.currentTimeMillis() + (it * 1000).toLong() }
+            Row(
+                Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(16.dp)).background(Palette.panel),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                Text(arrival?.let { Units.clock(it) } ?: "–", color = Palette.good, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                nav.progress?.remainingM?.let { Text("  " + com.speedo.core.Instructions.shortDistance(it), color = Palette.muted, fontSize = 13.sp) }
+            }
+        } else {
+            state.roadName?.let { Text(it, color = Palette.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp)) }
+        }
+    }
 }
 
 /** The dash column. While navigating it holds the turn and arrival; otherwise the tiles. */

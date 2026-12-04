@@ -147,6 +147,7 @@ fun Landscape(
     darkTheme: Boolean,
     gradePct: Double?,
     modifier: Modifier,
+    road: Boolean = true,
 ) {
     val slide = remember { Animatable(0f) }
     LaunchedEffect(profile.size) {
@@ -232,7 +233,7 @@ fun Landscape(
         val front = if (night) Color(0xFF263241) else lerp(Color(0xFF6E9A80), Color(0xFF7D8A90), grey)
         val car: Offset
         val hill = Path()
-        if (allAlts.size >= 2) {
+        if (road && allAlts.size >= 2) {
             val lo = allAlts.min()
             val hi = allAlts.max().let { if (it - lo < 12) lo + 12 else it }
             fun y(alt: Double) = (h * 0.9f - ((alt - lo) / (hi - lo)).toFloat() * h * 0.36f)
@@ -300,9 +301,9 @@ fun Landscape(
         }
         weather?.aqi?.let { if (AirQuality.level(it) >= 2) drawRect(Color(0xFFB0A58A).copy(alpha = 0.12f * AirQuality.level(it))) }
 
-        // The car, tilted to the current grade.
+        // The car, tilted to the current grade (not on the plain sky scene).
         val ink = if (night) Color.White else Color(0xFF0E1113)
-        rotate(-tilt, car) {
+        if (road) rotate(-tilt, car) {
             drawRoundRect(ink, Offset(car.x - 15.dp.toPx(), car.y - 13.dp.toPx()), Size(30.dp.toPx(), 9.dp.toPx()), CornerRadius(4.dp.toPx()))
             drawRoundRect(ink, Offset(car.x - 8.dp.toPx(), car.y - 19.dp.toPx()), Size(15.dp.toPx(), 7.dp.toPx()), CornerRadius(3.dp.toPx()))
             drawCircle(ink, 4.dp.toPx(), Offset(car.x - 8.dp.toPx(), car.y - 3.5.dp.toPx()))

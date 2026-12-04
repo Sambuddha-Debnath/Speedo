@@ -41,11 +41,13 @@ import kotlin.math.abs
  * never lands at an odd size. Double-tap the handle for half. Each tab remembers its own size.
  */
 object SplitSetup {
-    val SNAPS = listOf(1f / 3f, 0.5f, 2f / 3f)
-    private val NAMES = listOf("One third", "Half", "Two thirds")
+    /** The first stop is "Essentials": a narrow dash with only the turn, speed and limit. */
+    val SNAPS = listOf(0.2f, 1f / 3f, 0.5f, 2f / 3f)
+    private val NAMES = listOf("Essentials", "One third", "Half", "Two thirds")
+    const val ESSENTIALS = 0.2f
     /** The old fixed 340 dp dash on a 914 dp screen was close to a third. */
     const val DEFAULT = 1f / 3f
-    val MIN_DASH: Dp = 280.dp
+    val MIN_DASH: Dp = 170.dp
 
     fun name(f: Float) = NAMES[SNAPS.indexOf(nearest(f))]
     fun nearest(f: Float) = SNAPS.minBy { abs(it - f) }
@@ -99,7 +101,7 @@ fun SplitRow(
                                 onDragCancel = { live = null },
                             ) { change, dx ->
                                 change.consume()
-                                live = ((live ?: SplitSetup.get(c, key)) + dx / totalPx).coerceIn(0.25f, 0.75f)
+                                live = ((live ?: SplitSetup.get(c, key)) + dx / totalPx).coerceIn(0.17f, 0.75f)
                             }
                         },
                     contentAlignment = Alignment.Center,

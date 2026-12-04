@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra("weather")?.let { com.speedo.car.weather.Outdoors.demo(rain = it == "rain") }
         intent.getStringExtra("split")?.let { size ->
-            val f = when (size) { "third" -> 1f / 3f; "twothirds" -> 2f / 3f; else -> 0.5f }
+            val f = when (size) { "essentials" -> 0.2f; "third" -> 1f / 3f; "twothirds" -> 2f / 3f; else -> 0.5f }
             com.speedo.car.ui.SplitSetup.set(this, "home", f)
             com.speedo.car.ui.SplitSetup.set(this, "location", f)
         }

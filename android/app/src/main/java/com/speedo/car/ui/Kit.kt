@@ -76,6 +76,7 @@ object Icon {
     const val PAUSE_FILL = "M6 4h4v16H6z M14 4h4v16h-4z"
     const val PLAY_FILL = "M7 4l13 8-13 8z"
     const val NEXT_FILL = "M3 6l8 6-8 6z M12 6l8 6-8 6z"
+    const val PREV_FILL = "M21 6l-8 6 8 6z M12 6l-8 6 8 6z"
     const val PHONE_FILL = "M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"
     const val HANGUP_FILL = "M3 15c5-5 13-5 18 0l-2.5 2.5-3.5-1.5v-3a10 10 0 0 0-6 0v3l-3.5 1.5z"
 }
@@ -180,6 +181,51 @@ fun Ribbon(np: NowPlaying?, link: LinkStatus, modifier: Modifier = Modifier, hei
         if (np?.playing == true) EqualizerBars()
         IconButton(if (np?.playing == true) Icon.PAUSE_FILL else Icon.PLAY_FILL, { Controls.media(AmsCommand.TOGGLE_PLAY_PAUSE) }, tint = Palette.text, fill = true)
         IconButton(Icon.NEXT_FILL, { Controls.media(AmsCommand.NEXT_TRACK) }, tint = Palette.text, fill = true)
+    }
+}
+
+/**
+ * Music as a block (not a ribbon): art and title on top, previous / play / next underneath.
+ * [glass]: see-through, for laying over the Location scene. [big]: large buttons for the Phone tab.
+ */
+@Composable
+fun MusicBlock(np: NowPlaying?, link: LinkStatus, modifier: Modifier = Modifier, glass: Color? = null, ink: Color = Palette.text, big: Boolean = false) {
+    val night = Palette.colors.dark
+    val hasTrack = np != null && np.hasTrack
+    val art = if (big) 76.dp else 44.dp
+    Column(
+        modifier.clip(RoundedCornerShape(if (big) 22.dp else 20.dp))
+            .background(glass ?: if (night) Color(0xFF1C1C1E) else Color.White)
+            .then(if (glass == null) Modifier.border(1.dp, if (night) Color(0xFF2C2C2E) else Palette.line, RoundedCornerShape(22.dp)) else Modifier)
+            .padding(if (big) 16.dp else 10.dp),
+        verticalArrangement = if (big) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.size(art).clip(RoundedCornerShape(if (big) 14.dp else 10.dp)).background(if (night) Color(0xFF5B3E8A) else Color(0xFFD9CCF0)),
+                contentAlignment = Alignment.Center,
+            ) { SvgIcon(Icon.NOTE, if (night) Color(0xFFE5D9FA) else Color(0xFF4A3270), if (big) 32.dp else 20.dp, strokeWidth = 1.8f) }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (hasTrack) np!!.title else if (link.ams) "Nothing playing" else "Phone music",
+                    color = ink, fontSize = if (big) 20.sp else 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    if (hasTrack) listOf(np!!.artist, if (big) np.player else "").filter { it.isNotBlank() }.joinToString(" · ") else if (link.ams) "Play something on your phone" else "Not linked yet",
+                    color = ink.copy(alpha = 0.72f), fontSize = if (big) 15.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (np?.playing == true && big) EqualizerBars()
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+            val pad = if (big) (if (night) Color(0xFF2C2C2E) else Color(0xFFE9ECEE)) else Color.Transparent
+            IconButton(Icon.PREV_FILL, { Controls.media(AmsCommand.PREVIOUS_TRACK) }, size = if (big) 72.dp else 48.dp, background = pad, tint = ink, fill = true, shape = RoundedCornerShape(18.dp))
+            IconButton(
+                if (np?.playing == true) Icon.PAUSE_FILL else Icon.PLAY_FILL, { Controls.media(AmsCommand.TOGGLE_PLAY_PAUSE) },
+                size = if (big) 72.dp else 48.dp, background = if (big) ink else Color.Transparent, tint = if (big) (if (night) Color(0xFF111416) else Color.White) else ink, fill = true, shape = RoundedCornerShape(18.dp),
+            )
+            IconButton(Icon.NEXT_FILL, { Controls.media(AmsCommand.NEXT_TRACK) }, size = if (big) 72.dp else 48.dp, background = pad, tint = ink, fill = true, shape = RoundedCornerShape(18.dp))
+        }
     }
 }
 
