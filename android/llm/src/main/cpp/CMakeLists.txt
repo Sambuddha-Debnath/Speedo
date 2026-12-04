@@ -26,8 +26,7 @@ endif()
 
 include(FetchContent)
 FetchContent_Declare(llama
-    URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12980.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12980.tar.gz)  # (DOWNLOAD_EXTRACT_TIMESTAMP needs CMake 3.24; the NDK ships 3.22)
 FetchContent_MakeAvailable(llama)
 
 add_library(speedo_llm SHARED llm_jni.cpp)

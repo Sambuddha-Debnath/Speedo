@@ -20,8 +20,7 @@ endif()
 
 include(FetchContent)
 FetchContent_Declare(whisper
-    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    URL https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz)  # (DOWNLOAD_EXTRACT_TIMESTAMP needs CMake 3.24; the NDK ships 3.22)
 FetchContent_MakeAvailable(whisper)
 
 add_library(speedo_stt SHARED stt_jni.cpp)
