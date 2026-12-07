@@ -1,0 +1,320 @@
+// Features brought over from the classic Speedo web app (classic/), rebuilt for the car app:
+// app log, speed-alert beep, live acceleration and braking, tilt (pitch/roll) referenced to GPS,
+// analog dial, old-trip import, trip events, distance windows, exports and GitHub uploads.
+import { createTiltReference, tiltReferenceAtAngle, calculateTiltAngles, validTiltReference } from './lib/tilt-reference.js';
+import { createGpsReference, trustGpsReference, serialiseGpsReference, applyGpsReference, isGpsReferenceConfident, updateGpsReference } from './lib/gps-reference.js';
+import { detectEvents } from './lib/event-detector.js';
+import { buildDistanceWindows, distanceWeightedScore } from './lib/analytics-dashboard.js';
+
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem('speedocar.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('speedocar.' + k, JSON.stringify(v)); } catch {} },
+};
+
+// ---------- App log (the classic app's debug log, kept on the phone) ----------
+export const log = {
+  items: ls.get('log', []),
+  add(kind, data = {}) {
+    this.items.push({ t: Date.now(), kind, ...data });
+    if (this.items.length > 600) this.items.splice(0, this.items.length - 600);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => ls.set('log', this.items), 1500);
+  },
+  clear() { this.items = []; ls.set('log', []); },
+  text(blur = true) {
+    const b = (v) => (blur && typeof v === 'number' ? Math.round(v * 100) / 100 : v);
+    return this.items.map((e) => {
+      const { t, kind, ...rest } = e;
+      for (const k of ['lat', 'lon']) if (k in rest) rest[k] = b(rest[k]);
+      return `${new Date(t).toISOString()} ${kind} ${JSON.stringify(rest)}`;
+    }).join('\n');
+  },
+};
+window.addEventListener('error', (e) => log.add('error', { msg: String(e.message || e) }));
+window.addEventListener('unhandledrejection', (e) => log.add('error', { msg: String(e.reason?.message || e.reason) }));
+
+// ---------- Sound: a short chime for speed alerts (Web Audio; needs one tap first) ----------
+export const chime = {
+  ctx: null,
+  unlock() {
+    try {
+      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch {}
+  },
+  play(times = 2) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < times; i++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'sine'; o.frequency.value = 1046;
+      g.gain.setValueAtTime(0.0001, now + i * 0.22);
+      g.gain.exponentialRampToValueAtTime(0.35, now + i * 0.22 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.22 + 0.16);
+      o.connect(g).connect(this.ctx.destination);
+      o.start(now + i * 0.22); o.stop(now + i * 0.22 + 0.18);
+    }
+    if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+  },
+};
+
+// ---------- Speed alert ----------
+// mode 'limit': above the posted limit + tolerance; 'fixed': above a speed you choose; 'off'.
+export function alertLine(v, lim, settings) {
+  if (settings.alertMode === 'fixed') return Number(settings.alertKmh) || 0;
+  if (settings.alertMode === 'limit' && lim) return lim + (Number(settings.alertTolerance) || 0);
+  return 0;
+}
+export const speedAlert = {
+  over: false, last: 0,
+  check(v, lim, settings) {
+    const line = alertLine(v, lim, settings);
+    const over = line > 0 && v > line;
+    const now = Date.now();
+    if (over && settings.alertBeep && (!this.over || now - this.last > 12000)) { chime.play(2); this.last = now; log.add('alert', { v: Math.round(v), line }); }
+    this.over = over;
+    return over;
+  },
+};
+
+// ---------- Live acceleration and braking from GPS speed ----------
+export const motion = {
+  a: 0, peakAccel: 0, peakBrake: 0, prev: null,
+  onFix(f) {
+    const v = (f.speedKmh ?? NaN) / 3.6;
+    if (!Number.isFinite(v)) return;
+    const p = this.prev;
+    this.prev = { t: f.time, v };
+    if (!p) return;
+    const dt = (f.time - p.t) / 1000;
+    if (dt <= 0.2 || dt > 3) return;
+    const raw = (v - p.v) / dt;
+    if (Math.abs(raw) > 12) return; // GPS glitch
+    this.a += 0.5 * (raw - this.a);
+    if (this.a > this.peakAccel) this.peakAccel = this.a;
+    if (-this.a > this.peakBrake) this.peakBrake = -this.a;
+  },
+  reset() { this.peakAccel = 0; this.peakBrake = 0; },
+};
+
+// ---------- Tilt: pitch and roll from the motion sensor, referenced to GPS ----------
+const screenAngle = () => {
+  const a = screen.orientation && Number.isFinite(screen.orientation.angle) ? screen.orientation.angle : window.orientation;
+  return Number.isFinite(a) ? ((a % 360) + 360) % 360 : 0;
+};
+export const tilt = {
+  state: 'off', u: null, su: null, cal: null, gps: createGpsReference(null), auto: false, samples: [], t0: 0,
+  p: 0, r: 0, pm: 0, rm: 0, demoAt: 0, saved: 0, prevHd: null, prevV: null, prevT: 0, listening: false,
+  init() {
+    const t = ls.get('tilt', null);
+    if (t && t.cal) {
+      const ref = Number.isFinite(t.cal.angle) ? t.cal : { ...t.cal, angle: screenAngle() };
+      if (validTiltReference(ref)) { this.cal = ref; this.gps = createGpsReference(t.gps || { dP: 0, dR: 0, sg: 1, n: 30 }); }
+    }
+    setInterval(() => this.tick(), 100);
+  },
+  save() { ls.set('tilt', { cal: this.cal, gps: serialiseGpsReference(this.gps) }); },
+  onOri(e) {
+    if (!Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
+    const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180;
+    this.u = [-Math.cos(b) * Math.sin(g), Math.sin(b), Math.cos(b) * Math.cos(g)]; // world "up" in device axes
+  },
+  listen() {
+    if (!this.listening) { window.addEventListener('deviceorientation', (e) => this.onOri(e)); this.listening = true; }
+    if (this.state !== 'ok' && this.state !== 'cal') { this.state = 'wait'; this.t0 = Date.now(); }
+  },
+  /** Call from a tap: iPhone asks for Motion & Orientation access once. */
+  ask() {
+    if (this.state === 'ok' || this.state === 'wait' || this.state === 'cal' || this.asking) return;
+    const DO = window.DeviceOrientationEvent;
+    if (!DO) { this.state = 'none'; return; }
+    if (typeof DO.requestPermission === 'function') {
+      this.asking = true;
+      DO.requestPermission().then((r) => { this.asking = false; log.add('tilt', { perm: r }); if (r === 'granted') this.listen(); else this.state = 'denied'; })
+        .catch(() => { this.asking = false; });
+      return;
+    }
+    this.listen();
+  },
+  /** "The car is level now" (a tap while parked on flat ground). */
+  level() { this.ask(); this.samples = []; this.t0 = Date.now(); this.state = 'cal'; this.auto = false; },
+  demo() { this.demoAt = Date.now(); },
+  finishCal() {
+    const a = [0, 0, 0];
+    for (const u of this.samples) { a[0] += u[0]; a[1] += u[1]; a[2] += u[2]; }
+    const ref = createTiltReference(a, screenAngle());
+    if (!ref) { this.state = 'none'; return; }
+    this.cal = ref; this.state = 'ok';
+    if (this.auto) this.gps = createGpsReference(null); else trustGpsReference(this.gps);
+    this.save();
+    log.add('tilt', { cal: this.auto ? 'auto' : 'level' });
+  },
+  tick() {
+    if (this.u) this.su = this.su ? this.su.map((x, i) => x + 0.35 * (this.u[i] - x)) : this.u.slice();
+    if (this.state === 'wait' && this.su) { if (this.cal) this.state = 'ok'; else { this.samples = []; this.t0 = Date.now(); this.state = 'cal'; this.auto = true; } }
+    if (this.state === 'wait' && !this.u && Date.now() - this.t0 > 4000) this.state = 'none';
+    if (this.state === 'cal') {
+      if (this.su) this.samples.push(this.su.slice());
+      const el = Date.now() - this.t0;
+      if (el >= 1200 && this.samples.length >= 5) this.finishCal(); else if (el > 5000) this.state = 'none';
+    }
+    if (this.state === 'ok' && this.cal && this.su) {
+      const ang = calculateTiltAngles(this.su, tiltReferenceAtAngle(this.cal, screenAngle()));
+      this.pm = ang.pitch; this.rm = ang.roll;
+      const adj = applyGpsReference(this.gps, ang.pitch, ang.roll);
+      this.p = adj.pitch; this.r = adj.roll; // nose up and right side down are positive
+      if (isGpsReferenceConfident(this.gps) && Date.now() - this.saved > 15000) { this.saved = Date.now(); this.save(); }
+    }
+  },
+  /** Each GPS fix: on steady straight roads, compare the phone with the road grade GPS sees. */
+  onFix(f, gradePct) {
+    if (this.state !== 'ok') return;
+    const v = (f.speedKmh ?? 0) / 3.6, hd = f.course != null && v >= 1.4 ? f.course : null;
+    const el = (f.time - this.prevT) / 1000;
+    let rate = 0, ac = 0;
+    if (hd != null && this.prevHd != null && this.prevT && el > 0) {
+      rate = Math.abs(((hd - this.prevHd + 540) % 360) - 180) / el; ac = (v - this.prevV) / el;
+    }
+    this.prevHd = hd; this.prevV = v; this.prevT = f.time;
+    if (hd == null) return;
+    const g = Number.isFinite(gradePct) ? Math.atan(gradePct / 100) * 180 / Math.PI : null;
+    const res = updateGpsReference(this.gps, { pitch: this.pm, roll: this.rm, speed: v, yawRate: rate, accel: ac, dt: el, gradeDeg: g });
+    if (res.flipped) { log.add('tilt', { signflip: this.gps.sg }); this.save(); }
+  },
+  read() {
+    if (this.demoAt) {
+      const t = (Date.now() - this.demoAt) / 1000;
+      if (t <= 14) return { ok: true, pitch: 28 * Math.sin(t * 1.1), roll: 22 * Math.sin(t * 1.7 + 1), demo: true };
+      this.demoAt = 0;
+    }
+    if (this.state !== 'ok') return { ok: false, state: this.state };
+    return { ok: true, pitch: this.p, roll: this.r, est: !isGpsReferenceConfident(this.gps) };
+  },
+};
+
+/** The two car line drawings: side view for pitch, rear view for roll (2.2x exaggerated, as before). */
+export function tiltCars(t, size = 'normal') {
+  const c = (x) => Math.max(-60, Math.min(60, x));
+  const g = t.demo ? 1.7 : 2.2, p = t.ok ? t.pitch : 0, r = t.ok ? t.roll : 0;
+  const deg = (v) => (Math.abs(v) < 0.5 ? '0°' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))}°`);
+  const warn = t.ok && Math.max(Math.abs(p), Math.abs(r)) >= 20;
+  const label = !t.ok ? ({ denied: 'Motion access is off', none: 'No tilt sensor', cal: 'Levelling…', wait: 'Starting…' }[t.state] || 'Tap to start tilt') : null;
+  const h = size === 'big' ? 'clamp(60px,20vh,110px)' : 'clamp(40px,12vh,70px)';
+  return `<div class="tilt${warn ? ' warn' : ''}">
+    <div class="tc"><svg viewBox="0 0 120 60" style="height:${h}"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" style="transform-origin:60px 44px;transform:rotate(${(-c(p * g)).toFixed(1)}deg)"><path class="cb" d="M14 42V34Q14 30 20 29L38 27L48 17Q50 15 54 15H80Q84 15 87 18L96 28L104 30Q108 31 108 36V42Z"/><circle class="cw" cx="34" cy="44" r="8"/><circle class="cw" cx="88" cy="44" r="8"/></g></svg>
+      <div class="tv">${t.ok ? deg(p) : '–'}</div><div class="tl">${t.ok ? (Math.abs(p) < 1.5 ? 'Level' : p > 0 ? 'Nose up' : 'Nose down') : 'Pitch'}</div></div>
+    <div class="tc"><svg viewBox="0 0 120 60" style="height:${h}"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" style="transform-origin:60px 45px;transform:rotate(${c(r * g).toFixed(1)}deg)"><path class="cb" d="M32 40V30Q32 26 36 25L42 14Q44 11 48 11H72Q76 11 78 14L84 25Q88 26 88 30V40Z"/><rect class="cw" x="30" y="38" width="10" height="14" rx="2"/><rect class="cw" x="80" y="38" width="10" height="14" rx="2"/></g></svg>
+      <div class="tv">${t.ok ? deg(r) : '–'}</div><div class="tl">${t.ok ? (Math.abs(r) < 1.5 ? 'Level' : r > 0 ? 'Leans right' : 'Leans left') : 'Roll'}</div></div>
+    ${label ? `<div class="tnote">${label}</div>` : t.est ? '<div class="tnote">Still learning from GPS</div>' : t.demo ? '<div class="tnote">Demo (exaggerated)</div>' : ''}</div>`;
+}
+
+// ---------- Analog dial ----------
+export function dial(v, line, max = 180) {
+  const a0 = -225, sweep = 270, ang = (x) => a0 + sweep * Math.min(1, Math.max(0, x / max));
+  const pt = (deg, r) => { const t = deg * Math.PI / 180; return [100 + r * Math.cos(t), 100 + r * Math.sin(t)]; };
+  const arc = (from, to, r) => { const [x1, y1] = pt(ang(from), r), [x2, y2] = pt(ang(to), r); return `M${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 ${ang(to) - ang(from) > 180 ? 1 : 0} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`; };
+  let ticks = '';
+  for (let s = 0; s <= max; s += 20) { const [x1, y1] = pt(ang(s), 84), [x2, y2] = pt(ang(s), 74), [tx, ty] = pt(ang(s), 60); ticks += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" class="dt"/><text x="${tx.toFixed(1)}" y="${(ty + 4).toFixed(1)}" class="dn">${s}</text>`; }
+  const [nx, ny] = pt(ang(v), 80);
+  return `<svg viewBox="0 0 200 182" class="dial"><path d="${arc(0, max, 84)}" class="dtrack"/>${line > 0 ? `<path d="${arc(line, max, 84)}" class="dred"/>` : ''}
+    <path d="${arc(0, Math.max(0.01, v), 84)}" class="dval"/>${ticks}<line x1="100" y1="100" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" class="dneedle"/><circle cx="100" cy="100" r="7" class="dhub"/>
+    <text x="100" y="176" class="dv">${Math.round(v)}</text></svg>`;
+}
+
+// ---------- Old trips and places from the classic Speedo (same website, same phone) ----------
+function openExisting(name) {
+  return new Promise((resolve) => {
+    let created = false;
+    const rq = indexedDB.open(name);
+    rq.onupgradeneeded = () => { created = true; rq.transaction.abort(); };
+    rq.onsuccess = () => resolve(created ? null : rq.result);
+    rq.onerror = () => resolve(null);
+  });
+}
+const getAll = (db, store) => new Promise((resolve) => {
+  try { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => resolve(r.result || []); r.onerror = () => resolve([]); } catch { resolve([]); }
+});
+/** Returns { trips: [{ start, pts }], places: [{ name, sub, lat, lon }] } without changing the old data. */
+export async function readClassic() {
+  const out = [];
+  try {
+    const legacy = JSON.parse(localStorage.getItem('speedo.trips') || '[]');
+    for (const t of Array.isArray(legacy) ? legacy : []) {
+      if (t.sim || !Array.isArray(t.p) || t.p.length < 5) continue;
+      out.push({ start: t.s, pts: t.p.map((r) => [r[0] * 1000, +r[1], +r[2], r[3] === '' ? null : +r[3], null, r[5] === '' ? null : +r[5], r[4] === '' || r[4] == null ? null : +r[4], null]) });
+    }
+  } catch {}
+  const places = [];
+  const db = await openExisting('speedo-ai');
+  if (db) {
+    const names = [...db.objectStoreNames];
+    if (names.includes('trips') && names.includes('tripSamples')) {
+      const [trips, samples] = await Promise.all([getAll(db, 'trips'), getAll(db, 'tripSamples')]);
+      const by = new Map();
+      for (const s of samples) { if (!by.has(s.tripId)) by.set(s.tripId, []); by.get(s.tripId).push(s); }
+      for (const t of trips) {
+        if (t.simulated) continue;
+        const ss = (by.get(t.tripId) || []).sort((a, b) => a.timestamp - b.timestamp);
+        if (ss.length < 5) continue;
+        out.push({ start: t.startTime || ss[0].timestamp, pts: ss.map((s) => [s.timestamp, s.gps?.latitude, s.gps?.longitude, s.vehicle?.speed ?? null, s.vehicle?.heading ?? null, s.gps?.accuracy ?? null, s.vehicle?.altitude ?? null, s.road?.speedLimit ?? null]).filter((p) => Number.isFinite(p[1]) && Number.isFinite(p[2])) });
+      }
+    }
+    if (names.includes('places')) for (const p of await getAll(db, 'places')) if (Number.isFinite(+p.latitude) && Number.isFinite(+p.longitude)) places.push({ name: p.name || 'Saved spot', sub: p.description || p.category || '', lat: +p.latitude, lon: +p.longitude });
+    db.close();
+  }
+  // The same drive can be in both stores: keep the copy with more points.
+  out.sort((a, b) => a.start - b.start);
+  const trips = [];
+  for (const t of out) {
+    const prev = trips[trips.length - 1];
+    if (prev && Math.abs(prev.start - t.start) < 120000) { if (t.pts.length > prev.pts.length) trips[trips.length - 1] = t; } else trips.push(t);
+  }
+  return { trips, places };
+}
+
+// ---------- Trip events (the classic app's event detector) ----------
+const EVENT_NAMES = { possible_harsh_braking: 'Hard brake', possible_harsh_acceleration: 'Hard acceleration', possible_sharp_corner: 'Sharp corner', overspeed: 'Over the limit', prolonged_overspeed: 'Over the limit for a minute' };
+export function tripEvents(pts) {
+  const samples = pts.map((p) => ({
+    timestamp: p[0], gps: { latitude: p[1], longitude: p[2], accuracy: p[5] ?? null },
+    vehicle: { speed: p[3] ?? null, heading: p[4] ?? null, altitude: p[6] ?? null, gradient: null },
+    motion: {}, road: { speedLimit: p[7] ?? null, speedLimitSource: p[7] ? 'osm' : null },
+    quality: { gpsValid: (p[5] ?? 99) <= 40 || p[5] == null, speedValid: p[3] != null && p[3] >= 0 && p[3] <= 250, motionValid: false },
+  }));
+  return detectEvents(samples).filter((e) => EVENT_NAMES[e.eventType]).map((e) => ({ name: EVENT_NAMES[e.eventType], at: e.timestamp, high: e.severity === 'high', value: e.value, unit: e.unit }));
+}
+
+// ---------- Score by distance (the classic app's distance windows) ----------
+export function scoreWindows(trips, windowKm) {
+  const recs = trips.map((t) => ({ tripId: t.id, startTime: t.start, distanceKm: t.distanceKm, safetyScore: t.score >= 0 ? t.score : null, controlScore: t.control >= 0 ? t.control : null }));
+  const w = buildDistanceWindows(recs, windowKm);
+  return { windows: w, score: distanceWeightedScore(w, 'safetyScore'), control: distanceWeightedScore(w, 'controlScore') };
+}
+
+// ---------- Files and GitHub ----------
+export async function saveFile(name, text, type) {
+  const file = new File([text], name, { type });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+export function tripsCsv(list) {
+  const rows = ['trip_start,time_iso,lat,lon,speed_kmh,heading_deg,accuracy_m,altitude_m,limit_kmh'];
+  for (const { meta, pts } of list) for (const p of pts) rows.push([new Date(meta.start).toISOString(), new Date(p[0]).toISOString(), p[1], p[2], p[3] ?? '', p[4] ?? '', p[5] ?? '', p[6] ?? '', p[7] ?? ''].join(','));
+  return rows.join('\n');
+}
+function b64(text) {
+  const bytes = new TextEncoder().encode(text); let bin = '';
+  for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+/** Creates a new file in the repository (never overwrites). The token is not saved. */
+export async function sendToGitHub(repo, token, path, text, message) {
+  repo = String(repo || '').trim(); token = String(token || '').trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('Enter the repository as owner/name');
+  if (!token) throw new Error('Enter a token with Contents: read and write');
+  const headers = { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' };
+  const url = `https://api.github.com/repos/${repo}/contents/${path}`;
+  const r = await fetch(url, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ message, content: b64(text) }) });
+  if (!r.ok) { let m = `GitHub said ${r.status}`; try { m = (await r.json()).message || m; } catch {} throw new Error(m); }
+  return r.json();
+}

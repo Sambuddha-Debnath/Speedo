@@ -1,0 +1,55 @@
+name: Speedo web (iPhone Safari)
+
+# Opens the site in WebKit (Safari's engine) at iPhone landscape size, runs the demo drive and
+# practice runs, and screenshots every screen. Results go to the prerelease speedo-web-latest.
+on:
+  push:
+    branches: [speedo-ai-v10]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: speedo-web
+  cancel-in-progress: true
+
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install WebKit
+        run: |
+          mkdir -p /tmp/pw && cd /tmp/pw && npm init -y >/dev/null
+          set +e
+          { npm install playwright@1.49.1 && npx playwright install --with-deps webkit; } > install.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "::error title=WebKit install failed::$(tail -c 1500 install.log | tr '\n' ' ')"; exit 1; fi
+      - name: Tour
+        run: |
+          (python3 -m http.server 8790 >/dev/null 2>&1 &)
+          sleep 2
+          set +e
+          NODE_PATH=/tmp/pw/node_modules node tools/web-tour.cjs http://localhost:8790/ web-shots > tour.log 2>&1
+          rc=$?
+          cat tour.log
+          if [ $rc -ne 0 ]; then echo "::error title=Tour failed::$(grep -v '^::' tour.log | tail -c 1500 | tr '\n' ' ')"; fi
+          exit $rc
+      - name: Publish screenshots
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls web-shots/*.png >/dev/null 2>&1 || exit 0
+          zip -j speedo-web-screens.zip web-shots/*.png
+          notes="WebKit screenshots of the site, commit ${GITHUB_SHA}"
+          if ! gh release view speedo-web-latest >/dev/null 2>&1; then
+            gh release create speedo-web-latest --prerelease --target "${GITHUB_SHA}" --title "Speedo web app (latest test)" --notes "$notes"
+          else
+            gh release edit speedo-web-latest --notes "$notes"
+          fi
+          gh release upload speedo-web-latest speedo-web-screens.zip --clobber

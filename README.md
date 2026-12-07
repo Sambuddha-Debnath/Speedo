@@ -1,4 +1,18 @@
-# SPEEDO v11
+# Speedo Car (web) — live at https://sambuddha-debnath.github.io/Speedo/
+
+The site is now **Speedo Car**, the iPhone-friendly car screen: speed and speed limit, turn-by-turn by voice, trips with
+driver scores, places, weather, tilt, speed-alert chime, HUD mirror and a hands-off drive screen (nothing to tap above
+10 km/h). It runs the same Kotlin engine as the Android and iPhone apps (built on branch `speedo-apk`, copied into `engine/`).
+
+- `index.html`, `app.js`, `app.css`, `more.js`, `lib/`, `engine/`, `sw.js`: the car app.
+- `classic/`: the earlier SPEEDO v13.1 web app, kept as it was (open `/Speedo/classic/`). The car app brings its drives
+  and saved places in by itself the first time it opens.
+- Test hooks: `?nostart&demo=drive|trips`, `?practice=city|highway|stopgo`, `?screen=…`, `?settings=…`, `?set=key:value,…`.
+- CI `.github/workflows/speedo-web.yml` screenshots every screen in WebKit and publishes them to the `speedo-web-latest` prerelease.
+
+---
+
+# SPEEDO v11 (now in classic/)
 
 SPEEDO is a browser-based, local-first driving dashboard and trip analytics PWA. GitHub Pages is the deployment target; the app has no backend, account, cloud database, or runtime package-manager requirement.
 

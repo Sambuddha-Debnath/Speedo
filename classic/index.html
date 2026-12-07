@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Speedo">
+<title>SPEEDO v13.1 · Driving Dashboard</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#08090b">
+<script>try{var t=localStorage.getItem('speedo.theme')||'auto';if(t==='auto')t=matchMedia('(prefers-color-scheme: light)').matches?'day':'night';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='night'}</script>
+<link rel="stylesheet" href="./css/dashboard.css">
+<link rel="stylesheet" href="./css/main.css">
+<link rel="stylesheet" href="./css/analytics.css">
+<link rel="stylesheet" href="./css/map.css">
+<link rel="stylesheet" href="./css/places.css">
+<link rel="stylesheet" href="./css/responsive.css">
+<link rel="stylesheet" href="./css/tilt-cars.css">
+<link rel="stylesheet" href="./vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="./css/cockpit.css">
+</head>
+<body>
+<header>
+  <h1>SPEEDO<small>v13.1</small></h1>
+  <div class="lights">
+    <span class="li" id="lgps"><i></i>GPS</span>
+    <span class="li" id="ltilt"><i></i>TILT</span>
+    <span class="li" id="lrec"><i></i>REC</span>
+  </div>
+  <span id="gst">GPS off</span>
+</header>
+
+<div id="frame" class="note" hidden>GPS is often blocked inside previews. <a href="#" id="full">Open the full page</a> for reliable GPS.</div>
+
+<div id="dash">
+  <section id="cluster" aria-label="Instruments">
+  <div class="gauge digital speed-card" id="gauge">
+    <svg class="gs" viewBox="0 5 240 210" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <defs><radialGradient id="face" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="var(--card)" stop-opacity=".6"/><stop offset="1" stop-color="var(--card)" stop-opacity=".2"/></radialGradient></defs>
+      <g id="dig">
+        <g transform="rotate(135 120 110)" fill="none" stroke-width="13">
+          <circle class="trk" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="424.1 565.5"/>
+          <circle id="rz" cx="120" cy="110" r="90"/>
+          <circle id="arc" cx="120" cy="110" r="90" stroke="var(--text)" stroke-linecap="round" stroke-dasharray="424.1 565.5" stroke-dashoffset="424.1"/>
+        </g>
+        <text id="spd" x="120" y="128" font-size="66" font-weight="800" text-anchor="middle">0</text>
+        <text x="120" y="148" font-size="13" font-weight="600" text-anchor="middle" style="fill:var(--mute)">km/h</text>
+        <text x="48" y="186" font-size="10" text-anchor="middle" style="fill:var(--mute)">0</text>
+        <text x="192" y="186" font-size="10" text-anchor="middle" style="fill:var(--mute)">240</text>
+      </g>
+      <g id="ana">
+        <circle cx="120" cy="110" r="102" fill="url(#face)" stroke="var(--line)" stroke-width="2"/>
+        <circle id="rz2" cx="120" cy="110" r="98" fill="none" stroke="var(--warn)" stroke-width="3" transform="rotate(135 120 110)"/>
+        <g id="ticks"></g>
+        <text id="spd2" x="120" y="156" font-size="28" font-weight="800" text-anchor="middle">0</text>
+        <text x="120" y="172" font-size="9" font-weight="600" text-anchor="middle" style="fill:var(--mute)">km/h</text>
+        <g id="needle"><polygon points="117.8,124 120,26 122.2,124"/></g>
+        <circle cx="120" cy="110" r="8" fill="var(--bg)" stroke="var(--text)" stroke-width="2.5"/>
+      </g>
+    </svg>
+    <div class="sign dim" id="sign" title="Speed limit"><svg viewBox="0 0 100 100"><circle id="signring" cx="50" cy="50" r="48"/><circle cx="50" cy="50" r="35" fill="#fff"/><text id="signtxt" x="50" y="50" text-anchor="middle" dominant-baseline="central" font-size="38" font-weight="800" style="fill:#111">--</text></svg></div>
+    <div class="cam" id="cam" hidden></div>
+  </div>
+
+  <div class="tile alti" id="alti" aria-label="Altimeter">
+    <div class="alt" aria-hidden="true">
+      <svg viewBox="0 0 300 100" preserveAspectRatio="none"><defs><linearGradient id="pg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".30"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>
+        <path id="pf" fill="url(#pg)"/><path id="pl2" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/><path id="pd" fill="none" stroke="var(--acc)" stroke-width="7" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>
+    </div>
+    <div class="k">Altitude</div>
+    <div class="v"><span id="altv">–</span> <small>m</small></div>
+    <div class="sub"><span id="grade">–</span></div>
+    <div class="sub am-row"><span class="am" id="amin"></span><span class="am" id="amax"></span></div>
+  </div>
+
+  <div class="tile trip-t"><div class="k">Trip</div><div class="v" id="dist">0.00 <small>km</small></div><div class="sub" id="time">00:00:00</div></div>
+
+  <div class="tile gx" id="accT" aria-label="Acceleration"><div class="k">Accel</div><div class="v"><span id="accv">0.0</span> <small>m/s²</small></div><div class="gbar"><i id="accb"></i></div><div class="sub">peak <span id="accp">0.0</span></div></div>
+  <div class="tile gx" id="brkT" aria-label="Braking"><div class="k">Brake</div><div class="v"><span id="brkv">0.0</span> <small>m/s²</small></div><div class="gbar"><i id="brkb"></i></div><div class="sub">peak <span id="brkp">0.0</span></div></div>
+
+  <div class="tile tilt att" id="att" role="button" tabindex="0" aria-label="Calibrate and activate pitch and roll" aria-describedby="pl rl"><div class="k">Tilt</div>
+    <div class="cars">
+      <div class="cc"><svg viewBox="0 0 120 60" aria-label="Pitch"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" id="carp" style="transform-origin:60px 44px"><path class="cb" d="M14 42V34Q14 30 20 29L38 27L48 17Q50 15 54 15H80Q84 15 87 18L96 28L104 30Q108 31 108 36V42Z"/><circle class="cw" cx="34" cy="44" r="8"/><circle class="cw" cx="88" cy="44" r="8"/></g></svg>
+        <div class="tc"><div class="v" id="pv">--</div><div class="sub">Pitch <span class="tq" id="tq1"></span></div></div></div>
+      <div class="cc"><svg viewBox="0 0 120 60" aria-label="Roll"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" id="carr" style="transform-origin:60px 45px"><path class="cb" d="M32 40V30Q32 26 36 25L42 14Q44 11 48 11H72Q76 11 78 14L84 25Q88 26 88 30V40Z"/><rect class="cw" x="30" y="38" width="10" height="14" rx="2"/><rect class="cw" x="80" y="38" width="10" height="14" rx="2"/></g></svg>
+        <div class="tc"><div class="v" id="rv">--</div><div class="sub">Roll <span class="tq" id="tq2"></span></div></div></div>
+    </div>
+    <div class="tl" id="pl">Tap to set level</div><div class="tl" id="rl"></div>
+  </div>
+  </section>
+
+  <section id="mapPane" aria-label="Live map">
+    <div id="liveMap" aria-label="Live vehicle map"></div>
+    <div class="mchip" id="headChip"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="headArrow" d="M12 3l6 17-6-4-6 4z" fill="currentColor"/></svg><span id="head">–</span></div>
+    <div class="map-status" id="mapStatus" role="status">Map loads when online.</div>
+    <div class="mbtns">
+      <button class="mbtn" id="mapRecenter" aria-label="Follow my position" title="Follow"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <button class="mbtn" id="savePlaceDash" aria-label="Save this place" title="Save place"><svg viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" fill="currentColor"/></svg></button>
+      <button class="mbtn" id="mapPlaces" aria-label="Saved places" title="Places"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <a class="mbtn gm" id="gmaps" href="https://www.google.com/maps" target="_blank" rel="noopener" aria-label="Open in Google Maps" title="Open in Google Maps">G</a>
+    </div>
+  </section>
+</div>
+
+<div id="msg">Tap Start and allow location access.</div>
+<nav class="bar" aria-label="Main">
+  <button class="btn main" id="go">Start</button>
+  <button class="btn" id="bt"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h2v12h16v2H3Zm4-4 4-5 3 2 5-7 2 1-6 9-3-2-3 4H7Z" fill="currentColor"/><circle cx="19" cy="6" r="2" fill="currentColor"/></svg><span>Trips</span></button>
+  <button class="btn" id="bl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Log</span></button>
+  <button class="btn" id="bs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Zm8 3.5-.1-1.3 2-1.6-2-3.4-2.4.9a8 8 0 0 0-2.2-1.3L15 2h-4l-.4 2.4a8 8 0 0 0-2.2 1.3L6 4.8 4 8.2l2 1.6L5.9 12l.1 1.3-2 1.6 2 3.4 2.4-.9c.7.5 1.4 1 2.2 1.3L11 22h4l.4-2.4a8 8 0 0 0 2.2-1.3l2.4.9 2-3.4-2-1.6.1-1.2Z" fill="currentColor"/></svg><span>Settings</span></button>
+</nav>
+
+<section class="screen" id="scrPlaces">
+  <div class="sh"><h2>Places</h2><button class="btn sm" id="placesClose">Close</button></div>
+  <div class="sb">
+    <p class="ai-muted">Saved places stay on this device and are never uploaded automatically.</p>
+    <div class="places-list" id="placesList"></div>
+  </div>
+</section>
+
+<section class="screen ai-screen" id="scrTrips">
+  <div class="sh"><h2>Trips</h2><button class="btn sm" id="ct" style="height:38px">Close</button></div>
+  <div class="trips-content">
+    <section class="trip-analytics" id="tripAnalytics" aria-labelledby="analyticsTitle">
+      <div class="trip-analytics-heading">
+        <h3 id="analyticsTitle">Drive analytics</h3>
+        <details class="score-help">
+          <summary aria-label="How are scores calculated?" title="How scores are calculated">?</summary>
+          <div class="score-help-content">
+            <b>Safety</b> is a 100-point rule-based score: speed discipline (35), braking (25), acceleration (20), cornering (10), and consistency (10), reduced by detected event rates.
+            <b>Performance</b> estimates control consistency: longitudinal smoothness (40), heading-change smoothness (35), and acceleration consistency (25), normalized over available reliable data.
+            Labels are Very consistent (90–100), Consistent (80–89), Developing (65–79), and Needs review (below 65).
+            Performance uses GPS-derived acceleration and heading changes; it is not lap time, grip, line quality or a race ranking.
+            Tarmac and dirt are manually selected session contexts: this version cannot detect surface type or surface-specific grip.
+            Scores need at least 30 reliable samples and 60% valid GPS/speed coverage. GPS-derived values may be noisy.
+            Distance windows combine trip-level scores by distance; a trip crossing a window is apportioned, not re-scored sample by sample.
+            Use racing feedback only on a closed course; never chase a score on public roads.
+          </div>
+        </details>
+      </div>
+      <div class="analytics-filters">
+        <label>Period
+          <select id="analyticsPeriod" aria-label="Analytics period">
+            <option value="day">Day</option><option value="month" selected>Month</option><option value="year">Year</option>
+          </select>
+        </label>
+        <label class="date-filter">Selected period
+          <input id="analyticsDate" type="month" aria-label="Selected month">
+        </label>
+        <label>Window (km)
+          <input id="distanceWindowKm" type="number" min="10" max="10000" step="10" value="100" inputmode="numeric">
+        </label>
+      </div>
+      <div class="analytics-view-toggle" id="analyticsViewToggle" role="group" aria-label="Score presentation">
+        <button type="button" class="on" data-analytics-view="compare" aria-pressed="true">Compare scores</button>
+        <button type="button" data-analytics-view="profile" aria-pressed="false">Driver profile</button>
+      </div>
+      <label class="profile-filter" id="profileFilter" hidden>Profile
+        <select id="scoreProfile">
+          <option value="safety">Safety</option>
+          <option value="tarmac">Tarmac racing context</option>
+          <option value="dirt">Dirt racing context</option>
+        </select>
+      </label>
+      <div id="analyticsResults" role="status" aria-live="polite">Loading saved trip analytics…</div>
+    </section>
+    <div class="trip-log-heading"><h3>Saved trips</h3><span id="tripLogCount"></span></div>
+    <button class="btn sm" id="openLog">Full log: every trip with coordinates and altitude</button>
+    <div class="trip-panel" id="savedTripsPanel">
+      <div class="sb" id="savedTripsList"><div class="tile"><div id="tl"></div></div></div>
+      <div class="sb" id="tripDetailPanel" hidden>
+        <div class="tile">
+          <div class="trip-detail-heading"><button class="btn sm" id="tripDetailBack">Trip log</button><h3 id="tripDetailTitle">Trip details</h3></div>
+          <div id="aiReport"><p class="ai-muted">Choose a saved trip to view its details.</p></div>
+          <div class="trip-detail-actions">
+            <label class="row"><input type="checkbox" id="includeRoute"> Include exact route coordinates in exports and uploads</label>
+            <button class="btn sm" id="exportReport">Export report JSON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrReport">
+  <div class="sh"><h2>Report to GitHub</h2><button class="btn sm" id="cr" style="height:38px">Close</button></div>
+  <div class="sb">
+    <div class="tile">
+      <p class="ai-muted">Uploads only the selected trip report. The token is used once and never saved.</p>
+      <label class="report-field">GitHub repository (owner/name)<input class="txt" id="reportRepo" placeholder="owner/name" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label class="report-field">Fine-grained token<input class="txt" id="reportToken" type="password" placeholder="Contents: read and write" autocomplete="off"></label>
+      <button class="btn main sm" id="uploadReport">Upload report</button>
+      <p class="ai-muted" id="reportUploadStatus" role="status">Uploads are manual. A browser token is visible to scripts running on this site.</p>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="scrLog">
+  <div class="sh"><h2>Trip log</h2><button class="btn sm" id="cl" style="height:38px">Close</button></div>
+  <div class="sb">
+    <div class="tile"><div class="k">Stored on this phone only</div><div class="sub" id="logStat">Loading…</div>
+      <div class="g2" style="margin-top:8px"><button class="btn main sm" id="logCsv">Export CSV</button><button class="btn sm" id="logJson">Export JSON</button></div></div>
+    <div id="logList"></div>
+  </div>
+</section>
+
+<section class="screen" id="scrSet">
+  <div class="sh"><h2>Settings</h2><button class="btn sm" id="cs" style="height:38px">Close</button></div>
+  <div class="sb">
+    <div class="tile"><div class="k">Theme</div><div class="row"><div class="seg" id="themes"><button data-t="auto">Auto</button><button data-t="day">Day</button><button data-t="night">Night</button></div></div></div>
+    <div class="tile"><div class="k">Gauge style</div><div class="row"><div class="seg" id="views"><button data-v="digital" class="on">Digital</button><button data-v="analog">Analog</button></div></div></div>
+    <div class="tile"><div class="k">Speed alert</div><div class="row"><input id="lim" type="number" inputmode="numeric" min="10" max="240" value="60"><span style="color:var(--mute);font-size:13px;flex:1">km/h limit</span><button class="btn sm" id="alert" style="padding:0 18px">Off</button></div></div>
+    <div class="g2"><button class="btn sm tg" id="bosm">OSM limits</button><button class="btn sm tg" id="bcam">Camera alerts</button></div>
+    <div class="g2"><button class="btn sm" id="reset">Reset trip</button><button class="btn sm" id="hud" aria-pressed="false">HUD mirror: Off</button></div>
+    <div class="tile"><div class="k">Trip reports</div><div class="sub">Select a trip from Saved Trips before uploading its report.</div><button class="btn sm main" id="reportToGitHub" style="margin-top:8px">Report to GitHub</button></div>
+    <div class="tile"><div class="k">Simulation (no GPS)</div><div class="row"><select class="btn sm" id="scn" style="flex:1"><option value="city">City drive</option><option value="hwy">Highway</option><option value="jam">Stop and go</option></select><button class="btn sm" id="demo" style="flex:1">Run simulation</button></div></div>
+    <div class="tile"><div class="k">Driver (scores are kept per driver)</div><input class="txt" id="drv" placeholder="Me" maxlength="16" autocomplete="off" aria-label="Driver name"></div>
+    <button class="btn sm" id="tdemo">Tilt demo (exaggerated car animation)</button>
+    <button class="btn sm" id="bd">Debug logs</button>
+    <div class="tile"><div class="k">Location</div><div class="v" id="coord" style="font-size:17px;white-space:normal">Waiting for GPS…</div><div class="sub" id="meta">Accuracy –</div><div id="dbg"></div><div style="margin-top:8px"><a id="maps" href="#" style="color:var(--acc);text-decoration:none;font-size:14px;font-weight:600">Open in Maps</a></div></div>
+  </div>
+</section>
+
+<section class="screen" id="scrDbg">
+  <div class="sh"><h2>Debug logs</h2><button class="btn sm" id="cd" style="height:38px">Close</button></div>
+  <div class="sb">
+    <div class="tile"><div class="k">Stored on this phone</div><div class="sub" id="dstat" style="font-size:13px">Loading…</div>
+      <label class="row" style="font-size:14px"><input type="checkbox" id="blur" checked style="width:20px;height:20px"> Blur coordinates (about 1 km) in view and export</label></div>
+    <div class="g2"><button class="btn main sm" id="dexp">Export file</button><button class="btn sm" id="dref">Refresh</button></div>
+    <button class="btn sm" id="dclr">Clear logs</button>
+    <div class="tile"><div class="k">Send logs to GitHub</div>
+      <p class="ai-muted">Uploads happen only when you tap Send now. The token stays in memory for this page session and is not saved. Coordinates are blurred by default.</p>
+      <input class="txt" id="ghrepo" placeholder="owner/repo" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input class="txt" id="ghbr" placeholder="branch (blank = default branch)" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input class="txt" id="ghtok" type="password" placeholder="Fine-grained token" autocomplete="off">
+      <div class="g2" style="margin-top:8px"><button class="btn sm" id="ghsave">Save &amp; test</button><button class="btn sm" id="ghsend">Send now</button></div>
+      <button class="btn sm" id="ghdel" style="margin-top:8px;width:100%">Remove token</button>
+      <div class="sub" id="upst" style="font-size:12px;margin-top:6px"></div></div>
+    <pre id="dlog" style="margin:0;font-size:10.5px;line-height:1.35;white-space:pre-wrap;word-break:break-all;color:var(--mute);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px"></pre>
+  </div>
+</section>
+
+<script src="./vendor/leaflet/leaflet.js"></script>
+<script type="module" src="./js/main.js"></script>
+<script type="module" src="./js/logs/trip-log.js"></script>
+<script type="module" src="./js/maps/map-screen.js"></script>
+<script type="module" src="./js/ai/ai-app.js"></script>
+</body>
+</html>
