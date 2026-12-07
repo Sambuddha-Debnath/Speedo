@@ -2,7 +2,7 @@
 // Kotlin core compiled to JavaScript in engine/), no map and no music controls.
 // Test hooks (URL): ?screen=home|location|trips|places|settings &demo=drive|trips &theme=day|night
 // &search=text &settings=Voice|Display|Trips|Alerts|Demo|About &nostart=1
-import * as Engine from './engine/speedo-shared.mjs';
+import * as Engine from './engine/speedo-shared.js';
 
 const { WebCar, WebRouteBuilder, WebPlaces, WebTrip, WebRoads } = Engine;
 const Kit = Engine.Kit.getInstance ? Engine.Kit.getInstance() : Engine.Kit;

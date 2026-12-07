@@ -86,7 +86,7 @@ import {
   addAll1k27qatfgp3k5 as addAll,
   copyToArray2j022khrow2yi as copyToArray,
   defineProp3hxgpk2knu2px as defineProp,
-} from './kotlin-kotlin-stdlib.mjs';
+} from './kotlin-kotlin-stdlib.js';
 //region block: imports
 var imul = Math.imul;
 //endregion

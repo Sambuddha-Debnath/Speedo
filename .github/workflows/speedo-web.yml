@@ -36,6 +36,10 @@ jobs:
           cat tour.log
           if [ $rc -ne 0 ]; then echo "::error title=Tour failed::$(grep -v '^::' tour.log | tail -c 1500 | tr '\n' ' ')"; fi
           exit $rc
+      - name: Tour through the free mirror (raw.githack.com)
+        continue-on-error: true
+        run: |
+          node car/tools/web-tour.cjs "https://rawcdn.githack.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/car/index.html" mirror-shots
       - name: Publish
         if: always()
         env:
@@ -43,6 +47,7 @@ jobs:
         run: |
           ls web-shots/*.png >/dev/null 2>&1 || exit 0
           zip -j speedo-web-screens.zip web-shots/*.png
+          if ls mirror-shots/*.png >/dev/null 2>&1; then (cd mirror-shots && for f in *.png; do mv "$f" "mirror-$f"; done); zip -j speedo-web-screens.zip mirror-shots/*.png; fi
           if ! gh release view speedo-web-latest >/dev/null 2>&1; then
             gh release create speedo-web-latest --prerelease --target "${GITHUB_SHA}" --title "Speedo web app (latest test)" --notes "WebKit screenshots of the car/ web app, commit ${GITHUB_SHA}"
           else
