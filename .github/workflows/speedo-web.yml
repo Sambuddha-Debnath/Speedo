@@ -1,0 +1,43 @@
+name: Speedo web (iPhone Safari)
+
+# Opens the car/ web app in WebKit at iPhone landscape size, runs the demo drive and
+# screenshots every screen. Results go to the prerelease speedo-web-latest.
+on:
+  push:
+    branches: [speedo-ios]
+    paths: ['car/**', '.github/workflows/speedo-web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install WebKit
+        run: |
+          npm init -y >/dev/null
+          npm install playwright@1.49.1
+          npx playwright install --with-deps webkit
+      - name: Tour
+        run: |
+          (cd car && python3 -m http.server 8790 >/dev/null 2>&1 &)
+          sleep 2
+          node car/tools/web-tour.js http://localhost:8790/ web-shots
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip -j speedo-web-screens.zip web-shots/*.png
+          if ! gh release view speedo-web-latest >/dev/null 2>&1; then
+            gh release create speedo-web-latest --prerelease --target "${GITHUB_SHA}" --title "Speedo web app (latest test)" --notes "WebKit screenshots of the car/ web app, commit ${GITHUB_SHA}"
+          else
+            gh release edit speedo-web-latest --notes "WebKit screenshots of the car/ web app, commit ${GITHUB_SHA}"
+          fi
+          gh release upload speedo-web-latest speedo-web-screens.zip --clobber

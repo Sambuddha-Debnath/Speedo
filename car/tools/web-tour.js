@@ -1,0 +1,25 @@
+// Screenshots the Speedo Car web app in WebKit (Safari's engine) at iPhone landscape size.
+// Usage: node car/tools/web-tour.js <base-url> <out-dir>. Fails if any page throws a script error.
+const { webkit, devices } = require('playwright');
+const [base = 'http://localhost:8790/', out = 'web-shots'] = process.argv.slice(2);
+require('fs').mkdirSync(out, { recursive: true });
+(async () => {
+  const b = await webkit.launch();
+  const phone = devices['iPhone 15 Pro landscape'] || devices['iPhone 14 Pro landscape'];
+  const ctx = await b.newContext({ ...phone, geolocation: { latitude: 12.9756, longitude: 77.606 }, permissions: ['geolocation'], timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
+  const shots = [['01-start', ''], ['02-home-drive', '?nostart&demo=drive'], ['03-location', '?nostart&demo=drive&screen=location'],
+    ['04-trips', '?nostart&demo=trips&screen=trips'], ['05-places', '?nostart&demo=trips&screen=places'], ['06-settings', '?nostart&screen=settings'],
+    ['07-night', '?nostart&demo=drive&theme=night'], ['08-search', '?nostart&search=Lalbagh']];
+  let bad = 0;
+  for (const [name, q] of shots) {
+    const p = await ctx.newPage(); const errs = [];
+    p.on('pageerror', (e) => errs.push(String(e)));
+    await p.goto(base + q);
+    await p.waitForTimeout(/drive|location|night/.test(name) ? 12000 : 4000);
+    await p.screenshot({ path: `${out}/${name}.png` });
+    console.log(name, errs.length ? 'ERROR ' + errs.join(' | ') : 'ok');
+    bad += errs.length; await p.close();
+  }
+  await b.close();
+  process.exit(bad ? 1 : 0);
+})();

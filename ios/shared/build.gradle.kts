@@ -1,5 +1,6 @@
 // Builds SpeedoCore.xcframework from the same Kotlin the Android app uses (android/core), plus a
-// small Swift-friendly facade (src/commonMain/.../ios/Speedo.kt). The JVM target runs the
+// small Swift-friendly facade (src/commonMain/.../ios/Speedo.kt), and the same engine as
+// JavaScript for the web app (src/jsMain/.../web/SpeedoWeb.kt). The JVM target runs the
 // Android core's unit tests against this build too.
 import org.jetbrains.kotlin.gradle.plugin.mpp.apple.XCFramework
 
@@ -9,9 +10,13 @@ plugins {
 
 kotlin {
     jvm()
-    // A quick non-JVM compile check of the shared code where no Kotlin/Native toolchain is available
-    // (gradle -PjsCheck compileKotlinJs): it rejects java.* the same way the iOS build does.
-    if (project.hasProperty("jsCheck")) js { nodejs() }
+    // The web app (web/, for iPhone Safari) uses the same engine compiled to JavaScript:
+    // gradle -p ios/shared jsProductionLibraryCompileSync -> build/js/packages/speedo-shared/kotlin.
+    js {
+        nodejs()
+        binaries.library()
+        useEsModules()
+    }
     val xcf = XCFramework("SpeedoCore")
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Speedo Car">
+<meta name="theme-color" content="#111416">
+<title>Speedo Car</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="night">
+<!-- Speedo Car for iPhone (web). Same Speedo engine as the Android and iOS apps, compiled to
+     JavaScript (engine/). No map and no music controls, by design. GPL-3.0-or-later. -->
+<div id="app">
+  <div id="edge" aria-label="Open the menu"><span id="dot"></span><span class="chev">›</span></div>
+  <main id="screen"></main>
+</div>
+<div id="menu" hidden></div>
+<div id="search" hidden></div>
+<div id="notice" hidden></div>
+<div id="start" hidden>
+  <div class="startcard">
+    <img src="icon-192.png" alt="" width="72" height="72">
+    <h1>Speedo Car</h1>
+    <p>Your iPhone as a car screen: speed, speed limits, turn-by-turn by voice, trips and scores.</p>
+    <button id="go" class="primary">Start</button>
+    <p class="small">Allow location when asked. Keep the phone on a charger; the screen stays on while Speedo is open.</p>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
