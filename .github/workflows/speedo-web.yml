@@ -22,13 +22,20 @@ jobs:
       - name: Install WebKit
         run: |
           npm init -y >/dev/null
-          npm install playwright@1.49.1
-          npx playwright install --with-deps webkit 2>&1 | tail -5 || { echo '::error title=WebKit install failed::see log'; exit 1; }
+          set +e
+          { npm install playwright@1.49.1 && npx playwright install --with-deps webkit; } > install.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then echo "::error title=WebKit install failed::$(tail -c 1500 install.log | tr '\n' ' ')"; exit 1; fi
       - name: Tour
         run: |
           (cd car && python3 -m http.server 8790 >/dev/null 2>&1 &)
           sleep 2
-          node car/tools/web-tour.js http://localhost:8790/ web-shots
+          set +e
+          node car/tools/web-tour.js http://localhost:8790/ web-shots > tour.log 2>&1
+          rc=$?
+          cat tour.log
+          if [ $rc -ne 0 ]; then echo "::error title=Tour failed::$(grep -v '^::' tour.log | tail -c 1500 | tr '\n' ' ')"; fi
+          exit $rc
       - name: Publish
         if: always()
         env:
