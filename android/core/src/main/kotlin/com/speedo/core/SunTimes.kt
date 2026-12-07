@@ -24,7 +24,7 @@ object SunTimes {
         val lw = -lon * RAD
         val phi = lat * RAD
         val d = toJulian(atMillis) - J2000
-        val n = Math.round(d - 0.0009 - lw / (2 * PI)).toDouble()
+        val n = Text.round(d - 0.0009 - lw / (2 * PI)).toDouble()
         val ds = 0.0009 + lw / (2 * PI) + n
         val m = RAD * (357.5291 + 0.98560028 * ds)
         val c = RAD * (1.9148 * sin(m) + 0.02 * sin(2 * m) + 0.0003 * sin(3 * m))

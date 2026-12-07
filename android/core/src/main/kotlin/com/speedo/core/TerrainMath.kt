@@ -92,12 +92,12 @@ object TerrainMath {
     fun ahead(from: LatLon, bearingDeg: Double, distanceM: Double): LatLon {
         val r = 6_371_000.0
         val d = distanceM / r
-        val b = Math.toRadians(bearingDeg)
-        val la = Math.toRadians(from.lat)
-        val lo = Math.toRadians(from.lon)
+        val b = Text.toRadians(bearingDeg)
+        val la = Text.toRadians(from.lat)
+        val lo = Text.toRadians(from.lon)
         val la2 = kotlin.math.asin(sin(la) * cos(d) + cos(la) * sin(d) * cos(b))
         val lo2 = lo + atan2(sin(b) * sin(d) * cos(la), cos(d) - sin(la) * sin(la2))
-        return LatLon(Math.toDegrees(la2), Math.toDegrees(lo2))
+        return LatLon(Text.toDegrees(la2), Text.toDegrees(lo2))
     }
 
     /**

@@ -18,3 +18,6 @@ kotlin {
 dependencies {
     testImplementation("junit:junit:4.13.2")
 }
+
+// Platform bits (the clock) live outside src/main so the iPhone build can share src/main as is.
+sourceSets { main { kotlin.srcDir("src/platform/kotlin") } }

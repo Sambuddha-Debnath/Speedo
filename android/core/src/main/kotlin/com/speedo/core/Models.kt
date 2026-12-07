@@ -1,10 +1,8 @@
 package com.speedo.core
 
-import java.util.Locale
-
 /** A place to drive to. */
 data class Destination(val lat: Double, val lon: Double, val name: String? = null) {
-    fun label(): String = name?.takeIf { it.isNotBlank() } ?: String.format(Locale.US, "%.5f, %.5f", lat, lon)
+    fun label(): String = name?.takeIf { it.isNotBlank() } ?: "${Text.fixed(lat, 5)}, ${Text.fixed(lon, 5)}"
 }
 
 enum class PlaybackState { PAUSED, PLAYING, REWINDING, FAST_FORWARDING, UNKNOWN }

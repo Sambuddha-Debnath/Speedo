@@ -1,7 +1,7 @@
 package com.speedo.core
 
-import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -34,7 +34,7 @@ data class Route(
 /** Decodes Google/OSRM encoded polylines (precision 5 or 6). */
 object Polyline {
     fun decode(encoded: String, precision: Int = 6): List<LatLon> {
-        val factor = Math.pow(10.0, precision.toDouble())
+        val factor = 10.0.pow(precision)
         val out = ArrayList<LatLon>()
         var index = 0
         var lat = 0L
@@ -123,13 +123,13 @@ object Instructions {
     /** "300 m", "1.2 km". */
     fun shortDistance(m: Double): String = when {
         m < 1_000 -> "${(m / 10).roundToInt() * 10} m"
-        else -> String.format(Locale.US, "%.1f km", m / 1_000)
+        else -> "${Text.fixed(m / 1_000, 1)} km"
     }
 
     /** "300 metres", "1.5 kilometres", for the voice. */
     fun spokenDistance(m: Double): String = when {
         m < 1_000 -> "${maxOf(50, (m / 50).roundToInt() * 50)} metres"
-        else -> String.format(Locale.US, "%.1f kilometres", m / 1_000).replace(".0 ", " ")
+        else -> "${Text.fixed(m / 1_000, 1)} kilometres".replace(".0 ", " ")
     }
 }
 
@@ -214,7 +214,7 @@ class RouteTracker(val route: Route) {
         accuracyM: Double? = null,
         speedKmh: Double? = null,
         headingDeg: Double? = null,
-        timeMillis: Long = System.currentTimeMillis(),
+        timeMillis: Long = nowMillis(),
     ): RouteState {
         val moving = (speedKmh ?: 0.0) >= 8.0
         val heading = if (moving) headingDeg else null
@@ -330,7 +330,7 @@ class RouteTracker(val route: Route) {
             val d = sqrt(cx * cx + cy * cy)
             // A segment pointing against the car's heading is a worse match (opposite lane, flyover above).
             val score = if (heading != null && len2 > 1) {
-                val seg = (Math.toDegrees(kotlin.math.atan2(dx, dy)) + 360) % 360
+                val seg = (Text.toDegrees(kotlin.math.atan2(dx, dy)) + 360) % 360
                 val diff = kotlin.math.abs(((seg - heading + 540) % 360) - 180)
                 d + if (diff > 100) 40.0 else if (diff > 60) 15.0 else 0.0
             } else d
@@ -349,7 +349,7 @@ class RouteTracker(val route: Route) {
 
         fun bearing(a: LatLon, b: LatLon): Double {
             val kx = cos(a.lat * PI / 180)
-            return (Math.toDegrees(kotlin.math.atan2((b.lon - a.lon) * kx, b.lat - a.lat)) + 360) % 360
+            return (Text.toDegrees(kotlin.math.atan2((b.lon - a.lon) * kx, b.lat - a.lat)) + 360) % 360
         }
     }
 }

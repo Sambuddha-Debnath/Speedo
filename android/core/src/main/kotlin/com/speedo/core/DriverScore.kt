@@ -226,8 +226,8 @@ object DriverScore {
         var earned = 0.0
         var available = 0.0
         for ((k, v) in components) if (v != null) { earned += v; available += MAX_POINTS[k]!! }
-        val score = Math.round(earned / available * 100).toInt()
-        val distanceKm = Math.round(distance / 10.0) / 100.0
+        val score = Text.round(earned / available * 100).toInt()
+        val distanceKm = Text.round(distance / 10.0) / 100.0
         val good = coverage >= 0.85
         val notes = buildList {
             if (!speedAssessed) add("Speed limits were not available for most of this trip, so speed discipline is not assessed and the other components are rescaled to 100.")
@@ -281,7 +281,7 @@ object DriverScore {
         val available = weights.values.sum()
         if (available == 0.0) return ControlScore(null, "Insufficient dynamics", emptyMap())
         val maxima = mapOf("longitudinalSmoothness" to 40.0, "corneringSmoothness" to 35.0, "accelerationConsistency" to 25.0)
-        val score = Math.round(comps.entries.sumOf { (k, v) -> v / maxima[k]!! * weights[k]!! } / available * 100).toInt()
-        return ControlScore(score, label(score), comps.mapValues { Math.round(it.value).toInt() })
+        val score = Text.round(comps.entries.sumOf { (k, v) -> v / maxima[k]!! * weights[k]!! } / available * 100).toInt()
+        return ControlScore(score, label(score), comps.mapValues { Text.round(it.value).toInt() })
     }
 }

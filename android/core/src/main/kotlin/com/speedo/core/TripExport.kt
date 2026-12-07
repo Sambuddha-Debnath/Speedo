@@ -1,22 +1,17 @@
 package com.speedo.core
 
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import kotlin.math.roundToLong
 
 /** Trip files to share: GPX for maps apps, CSV for spreadsheets (optionally with blurred places). */
 object TripExport {
-    private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        .apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
+    private fun iso(ms: Long): String = Text.isoUtc(ms)
 
     private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     /** Rounds to about 1 km so a shared log doesn't reveal home or work. */
     fun blur(v: Double): Double = (v * 100).roundToLong() / 100.0
 
-    private fun n(v: Double?, digits: Int) = if (v == null) "" else String.format(Locale.US, "%.${digits}f", v)
+    private fun n(v: Double?, digits: Int) = if (v == null) "" else Text.fixed(v, digits)
 
     fun gpx(name: String, samples: List<TripSample>): String = buildString {
         append("""<?xml version="1.0" encoding="UTF-8"?>""").append('\n')

@@ -1,0 +1,117 @@
+name: Speedo iOS
+
+# Builds Speedo for iPhone on a macOS runner: the shared Kotlin engine (SpeedoCore.xcframework,
+# from android/core), the SwiftUI app for the Simulator and an unsigned device .ipa, then runs a
+# Simulator tour that screenshots every screen. Results go to the prerelease speedo-ios-latest.
+on:
+  push:
+    branches: [speedo-ios]
+    paths:
+      - "ios/**"
+      - "android/core/**"
+      - ".github/workflows/speedo-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: speedo-ios
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ runner.os }}-2.1.0
+
+      - name: Shared engine (core tests + SpeedoCore.xcframework)
+        run: |
+          set -o pipefail
+          echo "XCODE: $(xcodebuild -version | tr '\n' ' ')" | tee build.log
+          gradle -p ios/shared --no-daemon jvmTest assembleSpeedoCoreReleaseXCFramework 2>&1 | tee -a build.log
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          brew install xcodegen >/dev/null
+          xcodegen generate
+
+      - name: Build for the Simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Speedo.xcodeproj -scheme Speedo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO build 2>&1 | tee -a ../build.log | grep -E 'error:|warning: .*Speedo/|BUILD' || true
+          test -d build/sim/Build/Products/Debug-iphonesimulator/Speedo.app
+
+      - name: Build the unsigned device app (.ipa)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project Speedo.xcodeproj -scheme Speedo -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dev \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee -a ../build.log | grep -E 'error:|BUILD' || true
+          test -d build/dev/Build/Products/Release-iphoneos/Speedo.app
+          mkdir -p out/Payload
+          cp -R build/dev/Build/Products/Release-iphoneos/Speedo.app out/Payload/
+          (cd out && zip -qry Speedo-unsigned.ipa Payload)
+          (cd build/sim/Build/Products/Debug-iphonesimulator && zip -qry ../../../../../out/Speedo-simulator.zip Speedo.app)
+          ls -la out
+
+      - name: Simulator tour (screenshots)
+        working-directory: ios
+        run: |
+          tools/sim-tour.sh build/sim/Build/Products/Debug-iphonesimulator/Speedo.app out/screens 2>&1 | tee -a ../build.log
+          (cd out && zip -qr speedo-ios-screens.zip screens)
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: speedo-ios
+          path: |
+            ios/out/*.ipa
+            ios/out/*.zip
+          if-no-files-found: ignore
+
+      - name: Report build errors
+        if: failure()
+        run: |
+          lines=$(grep -E 'error:|^e: |FAILED|What went wrong|BUILD FAILED|Testing failed|\*\* ' build.log | grep -v '^> Task' | awk '!seen[$0]++' | head -70 || true)
+          if [ -z "$lines" ]; then lines=$(tail -60 build.log); fi
+          msg=$(printf '%s\n' "$lines" | sed -e "s|$GITHUB_WORKSPACE/||g" -e 's/%/%25/g' -e 's/\r//g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=Speedo iOS build failed::${msg}"
+
+      - name: Publish
+        if: success() && github.ref == 'refs/heads/speedo-ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ios/out
+        run: |
+          notes="Speedo for iPhone, build ${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. Speedo-unsigned.ipa needs signing with your Apple ID to install (Sideloadly/AltStore or Xcode). Speedo-simulator.zip runs in the iOS Simulator. speedo-ios-screens.zip: Simulator screenshots."
+          if ! gh release view speedo-ios-latest >/dev/null 2>&1; then
+            gh release create speedo-ios-latest --prerelease --target "${GITHUB_SHA}" --title "Speedo for iPhone (latest test build)" --notes "$notes"
+          else
+            gh release edit speedo-ios-latest --notes "$notes"
+          fi
+          gh release upload speedo-ios-latest Speedo-unsigned.ipa Speedo-simulator.zip speedo-ios-screens.zip --clobber
+          echo "::notice title=Speedo iOS published::build ${GITHUB_RUN_NUMBER}"

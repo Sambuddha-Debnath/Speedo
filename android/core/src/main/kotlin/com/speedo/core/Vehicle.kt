@@ -199,10 +199,10 @@ class GpsVehicleEstimator {
     companion object {
         fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
             val r = 6371.0
-            val dLat = Math.toRadians(lat2 - lat1)
-            val dLon = Math.toRadians(lon2 - lon1)
+            val dLat = Text.toRadians(lat2 - lat1)
+            val dLon = Text.toRadians(lon2 - lon1)
             val a = kotlin.math.sin(dLat / 2).let { it * it } +
-                cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * kotlin.math.sin(dLon / 2).let { it * it }
+                cos(Text.toRadians(lat1)) * cos(Text.toRadians(lat2)) * kotlin.math.sin(dLon / 2).let { it * it }
             return 2 * r * kotlin.math.atan2(sqrt(a), sqrt(1 - a))
         }
     }

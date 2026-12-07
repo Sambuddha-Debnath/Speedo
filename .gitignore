@@ -6,3 +6,9 @@ env/
 .env
 .DS_Store
 .ipynb_checkpoints/
+ios/shared/build/
+ios/shared/.gradle/
+ios/shared/.kotlin/
+ios/build/
+ios/out/
+ios/Speedo.xcodeproj/

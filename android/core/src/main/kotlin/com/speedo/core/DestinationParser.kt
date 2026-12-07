@@ -1,6 +1,5 @@
 package com.speedo.core
 
-import java.net.URLDecoder
 
 /** What the iPhone sent, before any network lookup. */
 sealed interface DestinationRequest {
@@ -137,5 +136,5 @@ object DestinationParser {
         return out
     }
 
-    private fun decode(s: String): String = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
+    private fun decode(s: String): String = runCatching { Text.urlDecode(s) }.getOrDefault(s)
 }
