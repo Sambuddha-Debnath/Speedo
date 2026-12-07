@@ -1,5 +1,5 @@
 // Screenshots the Speedo Car web app in WebKit (Safari's engine) at iPhone landscape size.
-// Usage: node car/tools/web-tour.js <base-url> <out-dir>. Fails if any page throws a script error.
+// Usage: node car/tools/web-tour.cjs <base-url> <out-dir>. Fails if any page throws a script error.
 const { webkit, devices } = require('playwright');
 const [base = 'http://localhost:8790/', out = 'web-shots'] = process.argv.slice(2);
 require('fs').mkdirSync(out, { recursive: true });

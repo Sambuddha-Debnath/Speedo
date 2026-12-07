@@ -31,7 +31,7 @@ jobs:
           (cd car && python3 -m http.server 8790 >/dev/null 2>&1 &)
           sleep 2
           set +e
-          node car/tools/web-tour.js http://localhost:8790/ web-shots > tour.log 2>&1
+          node car/tools/web-tour.cjs http://localhost:8790/ web-shots > tour.log 2>&1
           rc=$?
           cat tour.log
           if [ $rc -ne 0 ]; then echo "::error title=Tour failed::$(grep -v '^::' tour.log | tail -c 1500 | tr '\n' ' ')"; fi
