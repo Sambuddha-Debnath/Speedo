@@ -589,7 +589,8 @@ function calmSide(withClock) {
 function ribbon(n) {
   const st = n.state, total = n.totalM || st.remainingM || 1;
   const p = Math.max(0, Math.min(1, 1 - st.remainingM / total));
-  const dots = (n.marks || []).filter((m) => m > p + 0.01 && m < 0.99).map((m) => `<i class="rb-dot" style="left:${(m * 100).toFixed(1)}%"></i>`).join('');
+  let lastM = -1;
+  const dots = (n.marks || []).filter((m) => { const ok = m > p + 0.01 && m < 0.97 && m - lastM > 0.06; if (ok) lastM = m; return ok; }).map((m) => `<i class="rb-dot" style="left:${(m * 100).toFixed(1)}%"></i>`).join('');
   return `<div class="ribbon"><i class="rb-line"></i><i class="rb-done" style="width:${(p * 100).toFixed(1)}%"></i>${dots}<i class="rb-end"></i><i class="rb-car" style="left:${(p * 100).toFixed(1)}%"></i></div>`;
 }
 function calmRoute(parked) {
