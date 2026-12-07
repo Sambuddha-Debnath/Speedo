@@ -659,7 +659,7 @@ function gBar() {
 function scoreTile() {
   const v = liveScore.value, nxt = liveScore.nextClock();
   const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
-  return `<div class="ls"><span class="label">Score · last ${Math.round(liveScore.every() / 60000)} min</span>
+  return `<div class="ls"><span class="label">Score · ${Math.round(liveScore.every() / 60000)} min</span>
     <div class="ls-v ${col}">${v ?? '–'}</div><div class="ls-sub">${v == null ? (nxt ? `first at ${nxt}` : 'starts when you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
 }
 function strip() {
