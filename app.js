@@ -156,7 +156,6 @@ function onFix(f) {
   if (!S.demo) store.set('lastFix', { lat: f.lat, lon: f.lon });
   S.car = car.feed(f.time, f.lat, f.lon, f.speedKmh ?? NaN, f.course ?? NaN, f.altitude ?? NaN, f.accuracy ?? NaN);
   roads.onFix(f);
-  nav.onFix(f);
   tripRec.onFix(f);
   liveScore.onFix(f);
   driving.onFix(f);
@@ -253,19 +252,6 @@ const voice = {
 
 // ---------- Routing (OSRM, as on Android) and navigation ----------
 const OSRM = ['https://routing.openstreetmap.de/routed-car/route/v1/driving/', 'https://router.project-osrm.org/route/v1/driving/'];
-async function fetchRoute(from, to, bearing, alternatives) {
-  let last;
-  for (const base of OSRM) {
-    try {
-      let url = `${base}${from.lon.toFixed(6)},${from.lat.toFixed(6)};${to.lon.toFixed(6)},${to.lat.toFixed(6)}?overview=full&geometries=polyline6&steps=true&alternatives=${alternatives ? 3 : 'false'}`;
-      if (bearing != null) url += `&bearings=${((Math.round(bearing) % 360) + 360) % 360},45;`;
-      const j = await getJSON(url);
-      if (j.code !== 'Ok' || !j.routes?.length) throw new Error(j.message || 'No route found');
-      return j.routes.slice(0, 3).map(buildRoute);
-    } catch (e) { last = e; }
-  }
-  throw last || new Error('No route');
-}
 function buildRoute(r) {
   const b = new WebRouteBuilder();
   for (const leg of r.legs || []) for (const s of leg.steps || []) {
@@ -296,63 +282,6 @@ function demoRoute() {
   const steps = pts.map((p, i) => { const d = i < pts.length - 1 ? dist({ lat: p[0], lon: p[1] }, { lat: pts[i + 1][0], lon: pts[i + 1][1] }) : 0; total += d; return { distance: d, duration: d / 8, name: p[4], maneuver: { type: p[2], modifier: p[3], location: [p[1], p[0]] } }; });
   return { geometry: geo, distance: total, duration: total / 8, legs: [{ steps }] };
 }
-
-const nav = {
-  gen: 0, lastRoute: 0,
-  start(dest) {
-    this.gen++;
-    S.nav = { dest, phase: 'routing', message: 'Finding a route…', guide: null, line: null, state: null, arrival: null };
-    places.recents = [dest, ...places.recents.filter((p) => !same(p, dest))].slice(0, 12);
-    syncPlaces();
-    if (!S.fix) { S.nav.phase = 'waiting'; S.nav.message = 'Waiting for GPS…'; render(); return; }
-    this.route(S.fix, dest, false);
-  },
-  stop() { this.gen++; S.nav = null; if ('speechSynthesis' in window) speechSynthesis.cancel(); render(); },
-  onFix(f) {
-    if (!S.nav) return;
-    if (S.nav.phase === 'waiting') this.route(f, S.nav.dest, false);
-    else if (S.nav.phase === 'guiding') this.follow(f);
-  },
-  async route(f, dest, reroute) {
-    if (reroute && Date.now() - this.lastRoute < 15000) return;
-    this.lastRoute = Date.now();
-    const gen = this.gen;
-    S.nav.phase = reroute ? 'rerouting' : 'routing';
-    S.nav.message = reroute ? 'Rerouting…' : 'Finding a route…';
-    if (reroute) voice.say('Rerouting');
-    render();
-    try {
-      const all = await fetchRoute(f, dest, f.course, !reroute).catch((e) => { if (S.demo) return [buildRoute(demoRoute())]; throw e; });
-      if (gen !== this.gen || !S.nav) return;
-      const best = all[0];
-      if (reroute) best.guide.markJoined();
-      Object.assign(S.nav, { phase: 'guiding', guide: best.guide, line: best.line, marks: best.marks, totalM: best.totalM, message: null, state: null });
-      if (!reroute) { const first = best.guide.firstInstruction(); voice.say(first ? `Starting route. ${first}.` : 'Starting route.'); }
-      if (S.fix) this.follow(S.fix);
-      render();
-    } catch (e) {
-      if (gen !== this.gen || !S.nav) return;
-      S.nav.phase = reroute ? 'guiding' : 'failed';
-      S.nav.message = 'No route: ' + (e.message || 'check the internet');
-      render();
-    }
-  },
-  follow(f) {
-    const g = S.nav?.guide;
-    if (!g) return;
-    const st = g.update(f.lat, f.lon, f.accuracy ?? NaN, f.speedKmh ?? NaN, f.course ?? NaN, f.time);
-    S.nav.state = st;
-    S.nav.arrival = new Date(Date.now() + st.remainingS * 1000);
-    if (st.say) voice.say(st.say);
-    if (st.arrived) {
-      S.nav.phase = 'arrived';
-      const gen = this.gen;
-      setTimeout(() => { if (gen === this.gen && S.nav?.phase === 'arrived') this.stop(); }, 20000);
-      return;
-    }
-    if (st.offRoute) this.route(f, S.nav.dest, true);
-  },
-};
 
 // ---------- Speed limits and cameras (OpenStreetMap Overpass, as on Android) ----------
 const roads = {
@@ -437,7 +366,7 @@ const tripRec = {
     if (!S.recording) return;
     S.recording = false;
     const pts = this.points; this.points = [];
-    saveTrip(pts, S.nav?.dest?.name);
+    saveTrip(pts);
   },
 };
 function toTrip(pts) {
@@ -470,11 +399,7 @@ const demo = {
   end: { name: 'Lalbagh Botanical Garden', sub: 'Bengaluru', lat: 12.9507, lon: 77.5848 },
   start(fast = 4) {
     if (this.timer) return;
-    S.demo = true; this.sim = Date.now(); this.along = 0; this.v = 0; this.ticks = 0;
-    this.inject(this.origin.lat, this.origin.lon, 0, 200);
-    setTimeout(() => nav.start(this.end), 500);
-    setTimeout(() => { if (S.demo) this.timer = setInterval(() => this.step(), 1000 / fast); }, 2500);
-    render();
+    this.practice('city', fast); // no routes in Speedo any more: the demo is a plain drive
   },
   /** Practice run: speed only along a fixed street loop, no route. city | highway | stopgo */
   practice(kind, fast = 4) {
@@ -505,17 +430,6 @@ const demo = {
       if (this.ticks > 240) { clearInterval(this.timer); this.timer = null; setTimeout(() => this.stop(), 1500); }
       return;
     }
-    const line = S.nav?.line;
-    if (!line || line.length < 2) { this.inject(this.origin.lat, this.origin.lon, 0, 200); return; }
-    const toTurn = S.nav.state?.distanceToNextM ?? 500;
-    const brake = this.ticks >= 60 && this.ticks <= 62;
-    const target = brake ? 0 : toTurn < 60 ? 22 : toTurn < 150 ? 32 : 46 + 6 * Math.sin(this.ticks / 9);
-    const up = 7.2, down = brake ? 18 : 10.08;
-    this.v = Math.max(0, target > this.v ? Math.min(target, this.v + up) : Math.max(target, this.v - down));
-    this.along += this.v / 3.6;
-    const [lat, lon, b, done] = this.pointAlong(line, this.along);
-    this.inject(lat, lon, this.v, b, 905 + 14 * Math.sin(this.along / 450) + 6 * Math.sin(this.along / 130));
-    if (done || !S.nav) { clearInterval(this.timer); this.timer = null; setTimeout(() => this.stop(), 1500); }
   },
   pointAlong(path, d) {
     let left = d;
@@ -589,21 +503,6 @@ function draw() {
 }
 
 const limitSign = (kmh) => `<div class="limit">${kmh}</div>`;
-function turnCard(large = true) {
-  const n = S.nav, st = n.state;
-  if (st && (n.phase === 'guiding' || n.phase === 'arrived')) {
-    const arrived = n.phase === 'arrived';
-    return `<div class="card"><div class="turn">${icon(arrived ? 'ARRIVE' : st.nextKind, large ? 64 : 52, 2.6)}
-      <div style="min-width:0"><div class="big dist ellip">${arrived ? 'Arrived' : esc(st.distanceText)}</div>
-      <div class="instr">${esc(arrived ? n.dest.name : st.nextInstruction)}</div></div></div>
-      ${st.thenInstruction && !arrived ? `<div class="then"><span>Then</span>${icon(st.thenKind, 16)}<span class="ellip">${esc(st.thenInstruction)}</span></div>` : ''}</div>`;
-  }
-  return `<div class="card"><div class="row" style="min-height:90px">${n.phase === 'failed' ? `<span style="color:var(--warn);font-size:30px">⚠︎</span>` : '<div class="spin"></div>'}
-    <div style="min-width:0"><div style="font-size:20px;font-weight:600">${esc(n.message || 'Finding a route…')}</div><div class="muted ellip">${esc(n.dest.name)}</div></div></div></div>`;
-}
-// ---------- Speedo Calm: the drive and home screens ----------
-// The car's own dash already shows speed, so Speedo keeps it small, next to the limit sign, and only
-// makes it big (orange) when you're over. The turn is the hero; a journey ribbon shows progress.
 function calmSide(withClock) {
   const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
   if (S.over) return `<div class="calm-side calm-over"><div class="co-word">Slow down</div><div class="co-v">${v}</div><div class="co-lim">${lim ? `limit ${lim}` : `your alert ${settings.alertKmh}`}</div></div>`;
@@ -611,31 +510,6 @@ function calmSide(withClock) {
   return `<div class="calm-side">${withClock ? `<div class="cs-clock">${clock(S.now)}</div>` : '<div></div>'}
     <div class="cs-mid">${lim ? limitSign(lim) : ''}${you}</div>
     <div class="cs-wx">${S.weather ? `${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</div></div>`;
-}
-function ribbon(n) {
-  const st = n.state, total = n.totalM || st.remainingM || 1;
-  const p = Math.max(0, Math.min(1, 1 - st.remainingM / total));
-  let lastM = -1;
-  const dots = (n.marks || []).filter((m) => { const ok = m > p + 0.01 && m < 0.97 && m - lastM > 0.06; if (ok) lastM = m; return ok; }).map((m) => `<i class="rb-dot" style="left:${(m * 100).toFixed(1)}%"></i>`).join('');
-  return `<div class="ribbon"><i class="rb-line"></i><i class="rb-done" style="width:${(p * 100).toFixed(1)}%"></i>${dots}<i class="rb-end"></i><i class="rb-car" style="left:${(p * 100).toFixed(1)}%"></i></div>`;
-}
-function calmRoute(parked) {
-  const n = S.nav, st = n.state;
-  let hero, foot = '';
-  if (st && (n.phase === 'guiding' || n.phase === 'arrived')) {
-    const arrived = n.phase === 'arrived';
-    const d = arrived ? 'Arrived' : esc(st.distanceText).replace(/^([\d.,]+)\s*(\S+)$/, '$1<span class="ch-u">$2</span>');
-    hero = `<div class="calm-hero"><span class="ch-ic">${icon(arrived ? 'ARRIVE' : st.nextKind, 118, 2.4)}</span><div class="ch-txt">
-      <div class="ch-dist">${d}</div><div class="ch-road">${esc(arrived ? n.dest.name : st.nextInstruction)}</div>
-      ${st.thenInstruction && !arrived ? `<div class="ch-then">then ${esc(st.thenInstruction.charAt(0).toLowerCase() + st.thenInstruction.slice(1))}</div>` : ''}</div></div>`;
-    if (!arrived) foot = `<div class="calm-foot"><div class="cf-row"><span class="cf-road ellip">${esc(S.road?.roadName || n.dest.name)}</span>
-      <span class="cf-eta">Arrive <b>${n.arrival ? clock(n.arrival) : '–'}</b> <small>· ${mins(st.remainingS)} · ${km(st.remainingM / 1000)} km</small></span></div>${ribbon(n)}</div>`;
-  } else {
-    hero = `<div class="calm-hero"><span class="ch-ic">${n.phase === 'failed' ? `<span style="color:var(--warn);font-size:80px">⚠︎</span>` : '<div class="spin"></div>'}</span>
-      <div class="ch-txt"><div class="ch-road">${esc(n.message || 'Finding a route…')}</div><div class="ch-then">${esc(n.dest.name)}</div></div></div>`;
-  }
-  const controls = parked ? `<div class="calm-ctl"><button class="iconbtn" data-act="voice">${icon(settings.voiceOn ? 'speaker' : 'mute', 22)}</button><button class="end" data-act="end">${icon('x', 24, 3)}End</button></div>` : '';
-  return `<div class="calm${S.over ? ' is-over' : ''}">${topBar()}<div class="calm-main">${hero}${calmSide(true)}</div>${strip()}${foot}${controls}</div>`;
 }
 function calmFree() {
   const panel = settings.idlePanel, c = S.car;
@@ -647,7 +521,7 @@ function calmFree() {
   return `<div class="calm${S.over ? ' is-over' : ''}">${topBar()}<div class="calm-main">${hero}${calmSide(false)}</div>${strip()}${foot}</div>`;
 }
 function driveView() {
-  return S.nav ? calmRoute(false) : calmFree();
+  return calmFree();
 }
 // The instrument row (old Speedo style): tilt and roll, a speeding-up / braking bar, the live score.
 function gBar() {
@@ -702,13 +576,12 @@ function placeTile(ic, label, place, purpose, key) {
 }
 function homeView() {
   if (S.page) return `<div class="calm">${topBar()}${todayView()}${pageDots()}</div>`;
-  if (S.nav) return calmRoute(true).replace(/<\/div>$/, `${pageDots()}</div>`);
   const last = trips[0];
   const head = `${topBar()}<div class="ph-head"><div class="ph-clock">${clock(S.now)} <span>${dayText(S.now)}${S.weather ? ` · ${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</span></div>
     <div class="ph-last">${last ? `Last drive: score ${Math.round(last.score)} · ${km(last.distanceKm)} km` : esc(S.road?.roadName || (S.fix ? 'Ready to drive' : 'Waiting for GPS…'))}</div></div>`;
   const extra = places.favourites[0] ? placeTile('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : '';
   return `<div class="calm parked">${head}
-    <button class="where" data-act="search">${icon('search', 24)}<span>Where to?</span></button>
+    <button class="where" data-act="gmaps">${icon('search', 24)}<span>Where to? <small class="muted">opens Google Maps</small></span></button>
     <div class="ptiles">${placeTile('home', 'Home', places.home, 'setHome')}${placeTile('work', 'Work', places.work, 'setWork')}${extra}</div>
     ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : ''}${strip()}${pageDots()}</div>`;
 }
@@ -717,38 +590,6 @@ function shortcut(ic, label, place, purpose, key) {
   return `<button class="short" data-act="${place ? 'goSaved' : 'searchFor'}" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 20)}<span class="ellip">${place ? esc(label) : 'Set ' + esc(label)}</span></button>`;
 }
 
-function locationView() {
-  const c = S.car, f = S.fix, lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null;
-  const alt = known(c?.altitudeM) ?? f?.altitude ?? null, grade = known(c?.gradePct);
-  let gradeHtml = '';
-  if (grade != null) {
-    const band = Kit.gradeBand(grade), pct = Math.round(grade);
-    const bg = band === 'STEEP' ? 'var(--bad)' : band === 'MODERATE' ? '#F5B400' : 'var(--panel2)';
-    gradeHtml = `<span class="pill" style="background:${bg};color:${band === 'FLAT' ? 'var(--text)' : '#000'}">${band === 'FLAT' ? 'Flat road' : pct > 0 ? `+${pct}% climbing` : `${pct}% descending`}</span>`;
-  }
-  let sun = '';
-  if (f) { const t = Kit.sunTimes(Date.now(), f.lat, f.lon); if (t.length === 2) sun = `Sunrise ${clock(new Date(t[0]))} · Sunset ${clock(new Date(t[1]))}`; }
-  const night = isNight();
-  return `<div class="sky">
-    <div class="row" style="align-items:flex-start;justify-content:space-between">
-      <div class="glass row" style="gap:14px"><div><div class="big" style="font-size:clamp(44px,15vh,60px)">${Math.round(speedKmh())}</div>
-        <div class="row" style="gap:10px;margin-top:4px"><span class="muted">km/h</span>${f?.course != null ? `<b>${compass(f.course)} ${Math.round(f.course)}°</b>` : ''}</div>
-        <div class="muted" style="font-size:14px;margin-top:4px">${motion.a > -0.05 ? '+' : '−'}${Math.abs(motion.a).toFixed(1)} m/s² · brake peak ${motion.peakBrake.toFixed(1)}</div></div>${lim ? limitSign(lim) : ''}</div>
-      <div class="row" style="align-items:flex-start;gap:16px"><span style="color:${night ? '#D8DEE6' : '#FFC93C'}">${icon(night ? 'moon' : 'sun', 44, 1.6)}</span>
-        <div style="text-align:right"><div><span class="muted">Altitude </span><span class="big" style="font-size:clamp(36px,12vh,50px)">${alt != null ? Math.round(alt) : '–'}</span><span class="unit" style="font-size:22px">m</span></div>
-        ${alt != null && S.startAlt != null ? `<div style="font-size:15px;margin:4px 0 6px">${(alt - S.startAlt >= 0 ? '+' : '') + Math.round(alt - S.startAlt)} m since you set off</div>` : ''}${gradeHtml}</div></div>
-    </div>
-    <div class="grow" style="display:flex;align-items:center;justify-content:center">${S.nav?.state ? `<div style="width:min(560px,100%)">${turnCard(false)}</div>` : ''}</div>
-    <div class="row loc-bottom" style="align-items:stretch">
-      <div class="glass" style="width:clamp(180px,26%,250px);flex:none">${S.weather ? `<div class="row" style="align-items:baseline"><span class="big" style="font-size:34px">${Math.round(S.weather.tempC)}°</span><b style="font-size:19px">${esc(S.weather.label)}</b></div>${S.weather.wet ? '<div style="color:var(--warn);font-weight:600;font-size:15px">Wet roads: leave more room</div>' : ''}` : '<b class="muted" style="font-size:19px">Weather</b>'}
-        ${sun ? `<div class="muted" style="font-size:15px;margin-top:4px">${sun}</div>` : ''}${S.road?.roadName ? `<div class="ellip" style="font-weight:600;margin-top:4px">${esc(S.road.roadName)}</div>` : ''}</div>
-      <button class="glass" style="width:clamp(200px,30%,260px);flex:none;text-align:center" data-act="tiltTap"><div data-tilt="normal">${tiltCars(tilt.read())}</div></button>
-      <div class="glass grow" style="height:clamp(110px,34vh,140px);display:flex;flex-direction:column;min-width:0"><div class="label">Height on this drive</div>
-        <div class="grow" style="min-height:0;margin-top:6px">${S.altTrail.length > 1 ? lineChart(S.altTrail.map((p) => [p.km, p.alt]), 'var(--good)', 'km', 'm') : '<div class="muted" style="padding-top:20px;text-align:center">The height profile draws as you drive.</div>'}</div></div>
-    </div></div>`;
-}
-
-/** A simple filled line chart as SVG; viewBox scales to the box. */
 function lineChart(pts, color, xUnit, yUnit) {
   const W = 600, H = 160, L = 34, B = 18;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
@@ -957,14 +798,17 @@ function openSearch(q = '', purpose = 'go') {
   if (q) run(); else if (!locked) setTimeout(() => input.focus(), 50);
 }
 function closeSearch() { $('#search').hidden = true; $('#search').innerHTML = ''; searchPurpose = 'go'; }
+// No map or routing in Speedo: destinations open in Google Maps, which gives turn-by-turn.
+const gmapsGo = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&travelmode=driving&dir_action=navigate`;
+function openGmaps(p) { location.href = p ? gmapsGo(p) : 'https://www.google.com/maps/dir/?api=1&travelmode=driving'; }
 function pick(p) {
   const purpose = searchPurpose;
   closeSearch();
   if (purpose === 'setHome') { places.home = { name: 'Home', sub: p.name, lat: p.lat, lon: p.lon }; syncPlaces(); show('Home saved'); render(); return; }
   if (purpose === 'setWork') { places.work = { name: 'Work', sub: p.name, lat: p.lat, lon: p.lon }; syncPlaces(); show('Work saved'); render(); return; }
   if (purpose === 'fav') { if (!places.favourites.some((f) => same(f, p))) places.favourites.push(p); syncPlaces(); show('Saved to favourites'); render(); return; }
-  if (S.screen !== 'location') S.screen = 'home';
-  nav.start(p);
+  places.recents = [p, ...places.recents.filter((r) => !same(r, p))].slice(0, 12); syncPlaces();
+  openGmaps(p);
 }
 
 // ---------- Menu ----------
@@ -989,9 +833,9 @@ document.addEventListener('click', async (e) => {
     case 'searchFor': openSearch('', b.dataset.purpose); break;
     case 'closeSearch': closeSearch(); break;
     case 'pick': pick(JSON.parse(b.dataset.p)); break;
-    case 'goSaved': { const p = placeByKey(b.dataset.key); if (p) { if (S.screen !== 'location') S.screen = 'home'; nav.start(p); } break; }
+    case 'goSaved': { const p = placeByKey(b.dataset.key); if (p) openGmaps(p); break; }
+    case 'gmaps': openGmaps(null); break;
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
-    case 'end': nav.stop(); break;
     case 'voice': settings.voiceOn = !settings.voiceOn; saveSettings(); render(); break;
     case 'page': S.page = +b.dataset.p; render(); break;
     case 'screen': S.screen = b.dataset.s; S.menuOpen = false; drawMenu(); render(); break;
