@@ -523,8 +523,8 @@ function altTile() {
 }
 function tiltTile() {
   const t = tilt.read();
-  const note = ({ denied: 'Tap to allow motion', none: 'No tilt sensor', cal: 'Levelling: hold still', wait: 'Starting…', off: 'Tap to start tilt' })[t.state];
-  return `<button class="tile tiltT" data-act="tiltTap"><div class="label">Tilt</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div>${t.ok ? '' : `<div class="sub">${note || 'Tap to start tilt'}</div>`}</button>`;
+  const note = ({ denied: 'tap to allow', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
+  return `<div class="tile tiltT" role="button" data-act="tiltTap"><div class="label">Tilt${t.ok ? '' : ` · <span class="tnote2">${note || 'tap to start'}</span>`}</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div></div>`;
 }
 function scoreTile() {
   const v = liveScore.value, nxt = liveScore.nextClock();
@@ -545,7 +545,7 @@ function dashView() {
     ${altTile()}${gTile('brake')}
     ${tiltTile()}${scoreTile()}
     <div class="dg-rec">${recButton()}</div></div>
-    <div class="dmsg">${S.locationDenied ? 'Location is off for Safari: Settings → Privacy → Location Services → Safari Websites → While Using.' : !S.fix ? 'Waiting for GPS…' : S.recording ? 'Recording this drive. It saves by itself after 3 minutes stopped.' : 'Press Start, or just drive: recording starts by itself once you\'re moving.'}</div>
+    <div class="dmsg">${S.locationDenied ? 'Location is off for Safari: Settings → Privacy → Location Services → Safari Websites → While Using.' : !S.fix ? 'Waiting for GPS…' : S.recording ? 'Recording. Saves by itself after 3 min stopped.' : 'Press Start, or just drive: it records by itself.'}</div>
     ${S.moving ? '' : pageDots()}</div>`;
 }
 function driveView() { return dashView(); }

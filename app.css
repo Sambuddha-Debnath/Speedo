@@ -389,5 +389,23 @@ button.stile { text-align: left; color: inherit; font: inherit; }
   .dash { min-height: 100%; }
   .dgrid { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(220px, 34vh) repeat(3, minmax(96px, auto)) 70px; }
   .dg-g { grid-column: 1 / -1; grid-row: 1; }
-  .dg-rec { grid-column: 1 / -1; grid-row: 5; }
+  .dg-rec { grid-column: 1 / -1; }
+}
+
+/* Layout fixes (iPhone): keep text out of Safari's blurred top and bottom edges; nothing overlaps. */
+.dash { padding-top: 6px; }
+.tiltT { cursor: pointer; }
+.tiltT .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tnote2 { text-transform: none; letter-spacing: 0; font-weight: 600; }
+.tiltT [data-tilt] { min-height: 0; }
+.dmsg { line-height: 1.3; }
+@media (orientation: portrait) {
+  #app { padding-top: calc(18px + var(--st)); padding-bottom: calc(26px + var(--sb)); }
+  .dash { min-height: auto; gap: 10px; }
+  .dgrid { flex: none; grid-template-rows: minmax(170px, 27vh) 60px repeat(3, auto); }
+  .dg-g { grid-row: 1 !important; }
+  .dg-rec { grid-row: 2 !important; }
+  .dash .tile { min-height: 92px; }
+  .dash .dots { position: static; transform: none; align-self: center; }
+  .dash .today { flex: none; }
 }
