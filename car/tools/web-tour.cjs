@@ -15,6 +15,13 @@ require('fs').mkdirSync(out, { recursive: true });
     const p = await ctx.newPage(); const errs = [];
     p.on('pageerror', (e) => errs.push(String(e)));
     await p.goto(base + q);
+    if (await p.getByText('One more step').count()) { // the free mirror shows a one-time notice page first
+      const opts = await p.locator('a,button,input[type=submit]').evaluateAll((els) => els.map((e) => (e.innerText || e.value || '').trim()).filter(Boolean));
+      console.log('mirror notice, options:', JSON.stringify(opts));
+      if (name === '01-start') await p.screenshot({ path: `${out}/00-mirror-notice.png`, fullPage: true });
+      const go = p.locator('a,button,input[type=submit]').filter({ hasText: /continue|proceed|open|view|go to|understand|accept/i }).first();
+      if (await go.count()) { await go.click(); await p.waitForLoadState('load'); }
+    }
     await p.waitForTimeout(/drive|location|night/.test(name) ? 12000 : 4000);
     await p.screenshot({ path: `${out}/${name}.png` });
     console.log(errs.length ? `::error title=${name}::${errs.join(' | ').replace(/\n/g, ' ')}` : `${name} ok`);
