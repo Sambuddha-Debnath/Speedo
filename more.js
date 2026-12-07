@@ -266,7 +266,7 @@ export function tiltCars(t, size = 'normal') {
   const deg = (v) => (Math.abs(v) < 0.5 ? '0°' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))}°`);
   const warn = t.ok && Math.max(Math.abs(p), Math.abs(r)) >= 20;
   const label = !t.ok ? ({ denied: 'Motion access is off', none: 'No tilt sensor', cal: 'Levelling…', wait: 'Starting…' }[t.state] || 'Tap to start tilt') : null;
-  const h = size === 'big' ? 'clamp(60px,20vh,110px)' : 'clamp(40px,12vh,70px)';
+  const h = size === 'big' ? 'clamp(60px,20vh,110px)' : size === 'strip' ? 'clamp(22px,7vh,34px)' : 'clamp(40px,12vh,70px)';
   return `<div class="tilt${warn ? ' warn' : ''}">
     <div class="tc"><svg viewBox="0 0 120 60" style="height:${h}"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" style="transform-origin:60px 44px;transform:rotate(${(-c(p * g)).toFixed(1)}deg)"><path class="cb" d="M14 42V34Q14 30 20 29L38 27L48 17Q50 15 54 15H80Q84 15 87 18L96 28L104 30Q108 31 108 36V42Z"/><circle class="cw" cx="34" cy="44" r="8"/><circle class="cw" cx="88" cy="44" r="8"/></g></svg>
       <div class="tv">${t.ok ? deg(p) : '–'}</div><div class="tl">${t.ok ? (Math.abs(p) < 1.5 ? 'Level' : p > 0 ? 'Nose up' : 'Nose down') : 'Pitch'}</div></div>

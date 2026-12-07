@@ -14,15 +14,17 @@ const params = new URLSearchParams(location.search);
 const S = {
   screen: 'home', menuOpen: false, fix: null, car: null, road: null, nav: null, weather: null,
   altTrail: [], startAlt: null, demo: false, moving: false, recording: false, now: new Date(), locationDenied: false,
-  tripRange: 1, selectedTrip: null, settingsSection: 'Voice', over: false, tripPane: 'speed', trendKm: 100, driverFilter: '', gh: { repo: '', token: '' },
+  tripRange: 1, selectedTrip: null, settingsSection: 'Voice', over: false, tripPane: 'speed', trendKm: 100, driverFilter: '', page: 0, gh: { repo: '', token: '' },
 };
 const store = {
   get(k, d) { try { const v = localStorage.getItem('speedocar.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('speedocar.' + k, JSON.stringify(v)); } catch {} },
 };
 const settings = Object.assign({ voiceOn: true, accent: 'en-IN', theme: 'auto', colour: 'blue', autoRecord: true, cameraAlerts: true,
-  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
+  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', liveScoreMin: 10, idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
+// One-time move to the old Speedo look (lime at night, black by day).
+if (!store.get('lookV2', false)) { settings.colour = 'classic'; saveSettings(); store.set('lookV2', true); }
 S.gh.repo = store.get('ghRepo', '');
 let places = Object.assign({ home: null, work: null, favourites: [], recents: [] }, store.get('places', {}));
 let trips = store.get('trips', []);
@@ -98,7 +100,7 @@ const icon = (name, size = 24, sw = 2.2) => {
 };
 
 // ---------- Look ----------
-const ACCENTS = { blue: ['#4DA3FF', '#0A66D8'], teal: ['#2EC4B6', '#0E8F84'], orange: ['#FF8A3D', '#E0621B'], purple: ['#A78BFA', '#7C4DDB'], green: ['#3DDC84', '#15803D'] };
+const ACCENTS = { classic: ['#B8FF5A', '#111111'], blue: ['#4DA3FF', '#0A66D8'], teal: ['#2EC4B6', '#0E8F84'], orange: ['#FF8A3D', '#E0621B'], purple: ['#A78BFA', '#7C4DDB'], green: ['#3DDC84', '#15803D'] };
 function isNight() {
   if (settings.theme === 'night') return true;
   if (settings.theme === 'day') return false;
@@ -156,6 +158,7 @@ function onFix(f) {
   roads.onFix(f);
   nav.onFix(f);
   tripRec.onFix(f);
+  liveScore.onFix(f);
   driving.onFix(f);
   motion.onFix(f, f.speedKmh);
   tilt.onFix(f, known(S.car.gradePct));
@@ -173,6 +176,28 @@ function onFix(f) {
   }
   render();
 }
+// ---------- Live driving score: worked out every 10 minutes from the last 10 minutes of driving ----------
+const liveScore = {
+  pts: [], value: null, label: '', at: 0, next: 0,
+  every: () => Math.max(1, +settings.liveScoreMin || 10) * 60000,
+  onFix(f) {
+    const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null;
+    this.pts.push([f.time, f.lat, f.lon, f.speedKmh, f.course, f.accuracy, f.altitude, lim]);
+    const keep = f.time - this.every();
+    while (this.pts.length && this.pts[0][0] < keep) this.pts.shift();
+    const now = S.demo ? f.time : Date.now(); // the phone's clock decides when to score (GPS times can be off); demos run on their own clock
+    if (!this.next) this.next = now + this.every();
+    if (now >= this.next) {
+      this.next = now + this.every();
+      try {
+        const s = this.pts.length >= 30 ? toTrip(this.pts).summary(placeBook) : null;
+        if (s && s.score >= 0 && s.distanceKm >= 0.3) { this.value = Math.round(s.score); this.label = s.scoreLabel || ''; this.at = Date.now(); }
+      } catch (e) { log.add('liveScore', { error: String(e) }); }
+    }
+  },
+  nextClock() { return this.next ? clock(new Date(this.next)) : null; },
+};
+
 // ---------- Hands-off while driving ----------
 // Above 10 km/h every screen gives way to one big glance screen with nothing to tap.
 // It returns to normal after 15 s below 3 km/h (traffic lights don't bring the buttons back).
@@ -609,22 +634,65 @@ function calmRoute(parked) {
       <div class="ch-txt"><div class="ch-road">${esc(n.message || 'Finding a route…')}</div><div class="ch-then">${esc(n.dest.name)}</div></div></div>`;
   }
   const controls = parked ? `<div class="calm-ctl"><button class="iconbtn" data-act="voice">${icon(settings.voiceOn ? 'speaker' : 'mute', 22)}</button><button class="end" data-act="end">${icon('x', 24, 3)}End</button></div>` : '';
-  return `<div class="calm${S.over ? ' is-over' : ''}"><div class="calm-main">${hero}${calmSide(true)}</div>${foot}${controls}</div>`;
+  return `<div class="calm${S.over ? ' is-over' : ''}">${topBar()}<div class="calm-main">${hero}${calmSide(true)}</div>${strip()}${foot}${controls}</div>`;
 }
 function calmFree() {
   const panel = settings.idlePanel, c = S.car;
   let hero;
-  if (panel === 'tilt') hero = `<div class="calm-hero cf-free"><div data-tilt="big">${tiltCars(tilt.read(), 'big')}</div></div>`;
-  else if (panel === 'g') hero = `<div class="calm-hero cf-free">${gMeter()}</div>`;
-  else hero = `<div class="calm-hero cf-free"><div class="ch-txt"><div class="ch-clock">${clock(S.now)}</div><div class="ch-road">${esc(S.road?.roadName || 'Driving')}</div></div></div>`;
+  hero = `<div class="calm-hero cf-free"><div class="ch-txt"><div class="ch-clock">${clock(S.now)}</div><div class="ch-road">${esc(S.road?.roadName || 'Driving')}</div></div></div>`;
   const brakes = c?.harshBraking ?? 0;
   const foot = `<div class="calm-foot"><div class="cf-row"><span class="cf-road">${km(c?.tripKm ?? 0)} km · ${Math.round((c?.movingSeconds ?? 0) / 60) || '–'} min · average ${(c?.averageKmh ?? 0).toFixed(0)} km/h</span>
     <span class="cf-road">${brakes ? `${brakes} hard brake${brakes === 1 ? '' : 's'}` : 'Smooth so far'}</span></div></div>`;
-  return `<div class="calm${S.over ? ' is-over' : ''}"><div class="calm-main">${hero}${calmSide(panel !== 'clock')}</div>${foot}</div>`;
+  return `<div class="calm${S.over ? ' is-over' : ''}">${topBar()}<div class="calm-main">${hero}${calmSide(false)}</div>${strip()}${foot}</div>`;
 }
 function driveView() {
-  return (S.nav ? calmRoute(false) : calmFree()) + (S.demo ? '<span class="demo calm-demo">DEMO DATA</span>' : '');
+  return S.nav ? calmRoute(false) : calmFree();
 }
+// The instrument row (old Speedo style): tilt and roll, a speeding-up / braking bar, the live score.
+function gBar() {
+  const a = motion.a, w = Math.min(50, Math.abs(a) / 4 * 50);
+  const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
+  return `<div class="gb"><div class="gb-top"><span class="label">Accel · Brake</span><b class="${a < -3 ? 'bad' : ''}">${(a > -0.05 ? '+' : '−') + Math.abs(a).toFixed(1)}<small> m/s²</small></b></div>
+    <div class="gbar2"><i class="gb-mid"></i><i class="${a >= 0 ? 'gb-acc' : 'gb-brk'}" style="${a >= 0 ? 'left:50%' : `left:${50 - w}%`};width:${w.toFixed(1)}%"></i></div>
+    <div class="gb-sub"><span>brake peak ${motion.peakBrake.toFixed(1)}</span><span>${word}</span><span>peak ${motion.peakAccel.toFixed(1)}</span></div></div>`;
+}
+function scoreTile() {
+  const v = liveScore.value, nxt = liveScore.nextClock();
+  const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
+  return `<div class="ls"><span class="label">Score · last ${Math.round(liveScore.every() / 60000)} min</span>
+    <div class="ls-v ${col}">${v ?? '–'}</div><div class="ls-sub">${v == null ? (nxt ? `first at ${nxt}` : 'starts when you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
+}
+function strip() {
+  return `<div class="strip"><div class="stile st-tilt"><span class="label">Tilt${({ denied: ' · motion off', none: ' · no sensor', cal: ' · levelling' })[tilt.read().state] || ''}</span><div data-tilt="strip">${tiltCars(tilt.read(), 'strip')}</div></div>
+    <div class="stile">${gBar()}</div><div class="stile">${scoreTile()}</div></div>`;
+}
+function topBar() {
+  const t = tilt.read();
+  const li = (on, warn, txt) => `<span class="li${on ? ' ok' : warn ? ' warn' : ''}"><i></i>${txt}</span>`;
+  return `<div class="topbar"><b class="brand">SPEEDO</b><div class="lights">${li(!!S.fix && !S.demo, S.demo, 'GPS')}${li(t.ok, t.state === 'cal', 'TILT')}${li(S.recording, false, 'REC')}</div>
+    <span class="tb-r">${S.demo ? '<span class="demo">DEMO DATA</span>' : S.fix ? `±${Math.round(S.fix.accuracy ?? 0)} m` : 'GPS off'}</span></div>`;
+}
+// Second page: today's driving performance and today's drives (from → to). Swipe or tap the dots.
+function todayView() {
+  const from = new Date(new Date(S.now).setHours(0, 0, 0, 0)).getTime();
+  const list = trips.filter((t) => t.start >= from);
+  const kmT = list.reduce((a, t) => a + t.distanceKm, 0), minT = list.reduce((a, t) => a + t.totalMin, 0);
+  const wavg = (k) => { const ok = list.filter((t) => t[k] >= 0); const d = ok.reduce((a, t) => a + t.distanceKm, 0); return d ? Math.round(ok.reduce((a, t) => a + t[k] * t.distanceKm, 0) / d) : null; };
+  const score = wavg('score'), control = wavg('control');
+  const brakes = list.reduce((a, t) => a + (t.hardBrakes || 0), 0), top = list.reduce((a, t) => Math.max(a, t.topKmh || 0), 0);
+  const traffic = list.reduce((a, t) => a + (t.trafficMin || 0), 0), moving = list.reduce((a, t) => a + (t.movingMin || 0), 0);
+  const st = (l, v, u = '') => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
+  const rows = list.length ? list.map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
+      <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min · ${Math.round(t.avgKmh || 0)} km/h average${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
+      <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') : '<div class="muted" style="padding:18px 4px">No drives saved today yet. Each drive is saved by itself when you stop for 3 minutes.</div>';
+  return `<div class="today"><div class="col td-left"><div class="label">Today · ${dayText(S.now)}</div>
+      <div class="row">${st('Score', score ?? '–')}${st('Control', control ?? '–')}</div>
+      <div class="row">${st('Distance', km(kmT), 'km')}${st('Driving', Math.round(minT), 'min')}</div>
+      <div class="row">${st('Hard brakes', brakes)}${st('Top', Math.round(top), 'km/h')}</div>
+      <div class="muted" style="font-size:14px">${list.length} drive${list.length === 1 ? '' : 's'} · ${Math.round(moving)} min moving · ${Math.round(traffic)} min in traffic</div></div>
+    <div class="col grow td-right"><div class="label">Drives today</div><div class="drvs">${rows}</div></div></div>`;
+}
+const pageDots = () => `<div class="dots"><button class="${S.page ? '' : 'on'}" data-act="page" data-p="0" aria-label="Main page"></button><button class="${S.page ? 'on' : ''}" data-act="page" data-p="1" aria-label="Today's drives"></button></div>`;
 function placeTile(ic, label, place, purpose, key) {
   if (!place) return `<button class="ptile empty" data-act="searchFor" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n">Set ${esc(label)}</span><span class="pt-s">Tap to choose</span></button>`;
   const away = S.fix ? dist(S.fix, place) / 1000 : null;
@@ -632,15 +700,16 @@ function placeTile(ic, label, place, purpose, key) {
     <span class="pt-d">${away != null ? `${km(away)} km away` : '&nbsp;'}</span><span class="pt-s ellip">${esc(place.sub || place.name || '')}</span></button>`;
 }
 function homeView() {
-  if (S.nav) return calmRoute(true);
+  if (S.page) return `<div class="calm">${topBar()}${todayView()}${pageDots()}</div>`;
+  if (S.nav) return calmRoute(true).replace(/<\/div>$/, `${pageDots()}</div>`);
   const last = trips[0];
-  const head = `<div class="ph-head"><div class="ph-clock">${clock(S.now)} <span>${dayText(S.now)}${S.weather ? ` · ${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</span>${S.demo ? ' <span class="demo">DEMO DATA</span>' : ''}</div>
+  const head = `${topBar()}<div class="ph-head"><div class="ph-clock">${clock(S.now)} <span>${dayText(S.now)}${S.weather ? ` · ${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</span></div>
     <div class="ph-last">${last ? `Last drive: score ${Math.round(last.score)} · ${km(last.distanceKm)} km` : esc(S.road?.roadName || (S.fix ? 'Ready to drive' : 'Waiting for GPS…'))}</div></div>`;
   const extra = places.favourites[0] ? placeTile('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : '';
   return `<div class="calm parked">${head}
     <button class="where" data-act="search">${icon('search', 24)}<span>Where to?</span></button>
     <div class="ptiles">${placeTile('home', 'Home', places.home, 'setHome')}${placeTile('work', 'Work', places.work, 'setWork')}${extra}</div>
-    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : '<div class="ph-note">Pick where you\'re going, then drive. Once you\'re moving, there\'s nothing to tap.</div>'}</div>`;
+    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : '<div class="ph-note">Pick where you\'re going, then drive. Swipe left for today\'s drives.</div>'}${pageDots()}</div>`;
 }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
@@ -788,7 +857,7 @@ function placesView() {
     ${places.favourites.length ? '<div class="hdr">Favourites</div>' : ''}${places.favourites.map((f, i) => row(f, 'star', 'fav' + i, 'fav' + i)).join('')}</div>`;
   const f = S.fix;
   const hereCard = `<div class="card" style="padding:14px"><div class="row" style="justify-content:space-between"><b style="font-size:18px">You are here</b>
-      ${f ? `<a class="gobtn" style="text-decoration:none" href="https://maps.apple.com/?ll=${f.lat.toFixed(6)},${f.lon.toFixed(6)}&q=${encodeURIComponent('Speedo spot')}" target="_blank" rel="noopener">Open in Maps</a>` : ''}</div>
+      ${f ? `<a class="gobtn" style="text-decoration:none" href="https://www.google.com/maps/search/?api=1&query=${f.lat.toFixed(6)},${f.lon.toFixed(6)}" target="_blank" rel="noopener">Open in Google Maps</a>` : ''}</div>
       <div class="muted" style="margin-top:6px;font-size:15px">${f ? `${f.lat.toFixed(5)}, ${f.lon.toFixed(5)} · GPS ±${Math.round(f.accuracy ?? 0)} m${f.altitude != null ? ` · ${Math.round(f.altitude)} m up` : ''}` : 'Waiting for GPS…'}</div>
       ${f ? '<div style="margin-top:10px"><button class="secondary" data-act="saveHere">Save this spot</button></div>' : ''}</div>`;
   const right = `${hereCard}<div class="hdr" style="padding-top:14px">Recent</div><div class="list">${places.recents.length ? places.recents.map((r, i) => row(r, 'clock', 'rec' + i, 'rec' + i)).join('') : '<div class="muted" style="padding:8px">Places you drive to show up here.</div>'}</div>`;
@@ -812,7 +881,7 @@ function settingsView() {
     + `<div class="card set"><h3>Accent</h3>${seg('accent', [['en-IN', 'English (India)'], ['en-GB', 'English (UK)'], ['en-US', 'English (US)']])}<div style="margin-top:10px"><button class="secondary" data-act="testVoice">Test the voice</button></div></div>`;
   else if (s === 'Display') body = `<div class="card set"><h3>Day and night</h3>${seg('theme', [['auto', 'Automatic (sunset)'], ['night', 'Night'], ['day', 'Day']])}</div>
     <div class="card set"><h3>Your speed while driving</h3>${seg('speedShow', [['small', 'Small, next to the limit'], ['over', 'Only when too fast']])}<p>Your car's dash already shows your speed, so Speedo keeps it small. When you go over, it turns big and orange.</p></div>
-    <div class="card set"><h3>Drive screen when there's no route</h3>${seg('idlePanel', [['clock', 'Clock'], ['tilt', 'Tilt'], ['g', 'Speeding up / braking']])}<p>While you drive, Speedo shows one big screen with nothing to tap. This picks what fills the right side when you aren't following a route.</p></div>
+
     ${sw('hud', 'HUD mirror', 'Flips the drive screen so it reads correctly as a reflection in the windscreen. Lay the phone flat under the glass. It only flips while you drive.')}
     <div class="card set"><h3>Accent colour</h3><div class="row" style="gap:16px;padding:6px 4px">${Object.keys(ACCENTS).map((k) => `<button class="swatch${settings.colour === k ? ' on' : ''}" style="background:${ACCENTS[k][isNight() ? 0 : 1]}" data-act="set" data-key="colour" data-v="${k}" aria-label="${k}"></button>`).join('')}</div></div>`;
   else if (s === 'Alerts') body = `<div class="card set"><h3>Warn me</h3>${seg('alertMode', [['limit', 'Above the speed limit'], ['fixed', 'Above a speed I pick'], ['off', 'Never']])}
@@ -923,6 +992,7 @@ document.addEventListener('click', async (e) => {
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
     case 'end': nav.stop(); break;
     case 'voice': settings.voiceOn = !settings.voiceOn; saveSettings(); render(); break;
+    case 'page': S.page = +b.dataset.p; render(); break;
     case 'screen': S.screen = b.dataset.s; S.menuOpen = false; drawMenu(); render(); break;
     case 'closeMenu': S.menuOpen = false; drawMenu(); break;
     case 'range': S.tripRange = +b.dataset.i; S.selectedTrip = null; render(); break;
@@ -979,6 +1049,14 @@ document.addEventListener('input', (e) => {
   if (el.dataset.key === 'driver') { settings.driver = el.value.trim().slice(0, 16) || 'Me'; saveSettings(); }
   if (el.dataset.gh) { S.gh[el.dataset.gh] = el.value.trim(); if (el.dataset.gh === 'repo') store.set('ghRepo', S.gh.repo); }
 });
+// Swipe left / right on the home screen for the second page (not while driving).
+let swipeX = null;
+$('#screen').addEventListener('touchstart', (e) => { swipeX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+$('#screen').addEventListener('touchend', (e) => {
+  if (swipeX == null || S.moving || S.screen !== 'home') return;
+  const dx = e.changedTouches[0].clientX - swipeX; swipeX = null;
+  if (Math.abs(dx) > 70) { S.page = dx < 0 ? 1 : 0; render(); }
+}, { passive: true });
 $('#edge').addEventListener('click', () => { if (S.moving) return; S.menuOpen = true; drawMenu(); });
 async function shareGpx(id) {
   const t = trips.find((x) => x.id === id);
@@ -1029,7 +1107,10 @@ function begin() {
 function boot() {
   const p = (k) => params.get(k);
   if (p('theme')) settings.theme = p('theme');
+  if (p('set')) for (const kv of p('set').split(',')) { const [k, v] = kv.split(':'); settings[k] = v === 'true' ? true : v === 'false' ? false : /^-?\d+$/.test(v) ? +v : v; }
+
   if (p('screen')) S.screen = p('screen');
+  if (p('page')) S.page = +p('page') || 0;
   if (p('settings')) S.settingsSection = p('settings');
   tilt.init();
   setInterval(() => {
@@ -1046,7 +1127,6 @@ function boot() {
     if (p('search')) openSearch(p('search'));
     if (p('practice')) demo.practice(p('practice'));
     if (p('tiltdemo')) tilt.demo();
-    if (p('set')) for (const kv of p('set').split(',')) { const [k, v] = kv.split(':'); settings[k] = v === 'true' ? true : v === 'false' ? false : /^-?\d+$/.test(v) ? +v : v; }
     render();
   })();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
