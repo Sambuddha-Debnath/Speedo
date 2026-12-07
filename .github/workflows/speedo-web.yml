@@ -30,7 +30,7 @@ jobs:
           rc=$?
           if [ $rc -ne 0 ]; then echo "::error title=WebKit install failed::$(tail -c 1500 install.log | tr '\n' ' ')"; exit 1; fi
       - name: Functional tests
-        run: node --test tests/
+        run: node --test tests/functional.test.mjs
       - name: UI tests (WebKit)
         run: |
           (python3 -m http.server 8790 >/dev/null 2>&1 &)

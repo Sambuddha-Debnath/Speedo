@@ -1,4 +1,4 @@
-// Functional tests for the drive logic (run: node --test tests/). No browser needed.
+// Functional tests for the drive logic (run: node --test tests/functional.test.mjs). No browser needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 globalThis.window = { addEventListener() {} };
