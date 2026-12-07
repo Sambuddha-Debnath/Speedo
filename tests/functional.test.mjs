@@ -31,6 +31,12 @@ test('driving away is picked up within two fixes and stopping returns to 0', () 
   assert.equal(out[1], 0); assert.ok(out[2] > 10); assert.ok(out[5] > 20);
   assert.equal(out[9], 0); assert.equal(out[10], 0);
 });
+test('phone says 0 km/h but the car is clearly moving: speed comes from the distance moved', () => {
+  const f = makeSpeedFilter();
+  let t = 0, out = [];
+  for (let i = 0; i < 8; i++) out.push(f({ ...at(i * 12), accuracy: 5, speed: 0 }, (t += 1000)));
+  assert.ok(out[7] > 35 && out[7] < 50, `got ${out.join(',')}`);
+});
 test('a one-off GPS spike while driving is dropped', () => {
   const f = makeSpeedFilter();
   let t = 0;

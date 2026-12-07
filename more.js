@@ -93,9 +93,10 @@ export function makeSpeedFilter() {
   const fn = (c, t) => {
     let v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
     const prev = last, acc = c.accuracy ?? 99;
-    if (v == null && prev && acc <= 25) {
+    if ((v == null || v === 0) && prev && acc <= 25) {
+      // No speed from the phone (or a stuck 0): use the distance moved, if it's more than the GPS error.
       const dt = (t - prev.t) / 1000, d = distM(prev.lat, prev.lon, c.latitude, c.longitude);
-      if (dt >= 0.8 && dt <= 5) v = d > Math.max(acc, 5) ? d / dt * 3.6 : 0;
+      if (dt >= 0.8 && dt <= 5) { const pv = d > Math.max(acc, 5) ? d / dt * 3.6 : 0; if (v == null || pv >= 7) v = pv; }
     }
     if (v != null && prev?.raw != null) {
       const dt = Math.max(0.5, (t - prev.t) / 1000);

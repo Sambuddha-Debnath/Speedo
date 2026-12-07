@@ -126,7 +126,7 @@ function startGps() {
     const c = p.coords;
     onFix({
       lat: c.latitude, lon: c.longitude,
-      speedKmh: gpsSpeed(c, p.timestamp || Date.now()),
+      speedKmh: gpsSpeed(c, Date.now()), // arrival time: some browsers repeat or skew GPS timestamps
       course: c.heading != null && c.heading >= 0 && !Number.isNaN(c.heading) ? c.heading : null,
       altitude: c.altitude ?? null, accuracy: c.accuracy ?? null, time: p.timestamp || Date.now(),
     });
