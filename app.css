@@ -438,3 +438,69 @@ button.stile { text-align: left; color: inherit; font: inherit; }
   .drv-ft { font-size: 15px; } .drv-s { font-size: 22px; }
 }
 @media (max-height: 420px) { .tiltT .tl { display: none; } .tiltT .tilt svg { height: clamp(18px, 7vh, 30px) !important; } }
+
+/* ---------- Dashboard v3: fewer, bigger blocks that fill the screen ---------- */
+html, body { overscroll-behavior: none; }
+#pager { touch-action: none; }
+.dgrid2 { flex: 1 1 auto; min-height: 0; display: grid; gap: 10px;
+  grid-template-columns: 1.25fr 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-areas: "g trip alt" "g tilt sc" "rec gx gx"; }
+.dgrid2 > div { min-width: 0; min-height: 0; display: flex; }
+.dgrid2 > div > * { flex: 1; min-width: 0; }
+.d-g { grid-area: g; } .d-rec { grid-area: rec; } .d-trip { grid-area: trip; } .d-alt { grid-area: alt; }
+.d-tilt { grid-area: tilt; } .d-sc { grid-area: sc; } .d-gx { grid-area: gx; }
+.dash .tile .big { font-size: clamp(26px, min(10vh, 6vw), 52px); }
+.dash .tile .label { font-size: clamp(10px, 2.4vh, 13px); }
+.dash .tile .sub { font-size: clamp(11px, 2.6vh, 15px); }
+.sc .big { font-size: clamp(34px, min(14vh, 8vw), 64px) !important; }
+.gx2 { gap: 4px; }
+.gx-top { display: flex; justify-content: space-between; align-items: baseline; }
+.gx-word { font-size: clamp(11px, 2.6vh, 15px); font-weight: 700; color: var(--muted); }
+.gx-row { display: flex; align-items: center; gap: 10px; }
+.gx-row .gbar2 { flex: 1; height: clamp(10px, 3vh, 16px); border-radius: 8px; margin: 0; }
+.gx-pk { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; }
+.gx-pk.r { align-items: flex-end; }
+.gx-pk b { font-size: 15px; color: var(--text); font-variant-numeric: tabular-nums; }
+.gx-v { font-size: clamp(22px, 7vh, 36px) !important; }
+.tiltT .tilt svg { height: clamp(28px, 11vh, 64px) !important; }
+.tiltT .tv { font-size: clamp(16px, 4.5vh, 26px) !important; }
+/* page 2 */
+.today2 { flex: 1 1 auto; min-height: 0; display: grid; gap: 10px; grid-template-columns: 1.1fr 1fr; }
+.today2 > div { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.t-sd > .tile { flex: 1; }
+.sd { justify-content: flex-start !important; gap: 8px; }
+.sd-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.sd-head .big .unit { font-size: 14px; }
+.sd-ev { display: flex; flex-direction: column; align-items: flex-end; font-size: 12px; color: var(--muted); gap: 2px; text-align: right; }
+.sd-bars { display: flex; flex-direction: column; gap: clamp(4px, 1.6vh, 10px); }
+.sd-row { display: grid; grid-template-columns: 92px 1fr 44px; gap: 8px; align-items: center; font-size: clamp(12px, 3vh, 15px); }
+.sd-row b { text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.sd-bar { height: 8px; border-radius: 4px; background: var(--panel2); overflow: hidden; }
+.sd-bar i { display: block; height: 100%; border-radius: 4px; }
+.sd-empty { font-size: 15px; color: var(--muted); line-height: 1.4; }
+.t-sum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.t-sum span { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 8px; font-size: 11px; color: var(--muted); display: flex; flex-direction: column; }
+.t-sum b { font-size: clamp(16px, 5vh, 22px); color: var(--text); font-variant-numeric: tabular-nums; }
+.drv-more { font-size: 13px; padding: 2px 4px; }
+@media (max-height: 420px) { .tiltT .tl { display: none; } .gx-pk { display: none; } .sd-ev { display: none; } }
+@media (orientation: portrait) {
+  .dgrid2 { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 1.45fr) minmax(0, .5fr) repeat(3, minmax(0, 1fr));
+    grid-template-areas: "g g" "rec rec" "trip alt" "tilt sc" "gx gx"; }
+  .dash .tile .big { font-size: clamp(26px, min(5.2vh, 10vw), 46px); }
+  .sc .big { font-size: clamp(32px, 6.5vh, 58px) !important; }
+  .tiltT .tilt svg { height: clamp(26px, 5.5vh, 60px) !important; }
+  .tiltT .tv { font-size: clamp(14px, 2.4vh, 22px) !important; }
+  .today2 { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .sd-row { font-size: clamp(12px, 1.9vh, 16px); }
+}
+@media (max-height: 420px) { .tiltT .tilt svg { height: clamp(16px, 7vh, 28px) !important; } .tiltT .tv { font-size: 14px !important; } }
+@media (orientation: portrait) and (max-height: 640px) {
+  .dgrid2 { grid-template-rows: minmax(0, 1.1fr) minmax(0, .45fr) repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .dash .tile { padding: 5px 10px !important; }
+  .dash .tile .big { font-size: clamp(22px, 4.4vh, 34px); }
+  .dash .tile .sub { font-size: 11px; }
+  .dmsg { display: none; }
+  .tiltT .tl { display: none; }
+  .tiltT .tilt svg { height: clamp(20px, 4.4vh, 40px) !important; }
+  .gx-pk { display: none; }
+}

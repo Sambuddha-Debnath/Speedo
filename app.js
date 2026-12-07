@@ -158,24 +158,23 @@ function onFix(f) {
   }
   render();
 }
-// ---------- Live driving score: worked out every 10 minutes from the last 10 minutes of driving ----------
+// ---------- AI score for this drive: graded every 10 minutes while you drive, and once more when it ends ----------
 const liveScore = {
-  pts: [], value: null, label: '', at: 0, next: 0,
+  value: null, label: '', detail: null, next: 0, drive: null, final: false,
   every: () => Math.max(1, +settings.liveScoreMin || 10) * 60000,
   onFix(f) {
-    const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null;
-    this.pts.push([f.time, f.lat, f.lon, f.speedKmh, f.course, f.accuracy, f.altitude, lim]);
-    const keep = f.time - this.every();
-    while (this.pts.length && this.pts[0][0] < keep) this.pts.shift();
-    const now = S.demo ? f.time : Date.now(); // the phone's clock decides when to score (GPS times can be off); demos run on their own clock
+    if (!S.recording) { this.next = 0; return; }
+    const id = tripRec.points[0]?.[0];
+    if (this.drive !== id) { this.drive = id; this.value = null; this.label = ''; this.detail = null; this.final = false; this.next = 0; }
+    const now = S.demo ? f.time : Date.now(); // the phone's clock decides when to score; demos run on their own clock
     if (!this.next) this.next = now + this.every();
-    if (now >= this.next) {
-      this.next = now + this.every();
-      try {
-        const g = this.pts.length >= 30 ? aiGrade(this.pts) : null;
-        if (g && g.score != null) { this.value = Math.round(g.score); this.label = g.label || ''; this.at = Date.now(); }
-      } catch (e) { log.add('liveScore', { error: String(e) }); }
-    }
+    if (now >= this.next) { this.next = now + this.every(); this.grade(tripRec.points); }
+  },
+  grade(pts, final = false) {
+    try {
+      const g = pts.length >= 30 ? aiGrade(pts) : null;
+      if (g && g.score != null) { this.value = Math.round(g.score); this.label = g.label || ''; this.detail = g; this.final = final; }
+    } catch (e) { log.add('liveScore', { error: String(e) }); }
   },
   nextClock() { return this.next ? clock(new Date(this.next)) : null; },
 };
@@ -349,6 +348,7 @@ const tripRec = {
     if (!S.recording) return;
     S.recording = false;
     const pts = this.points; this.points = [];
+    liveScore.grade(pts, true);
     saveTrip(pts);
   },
 };
@@ -364,8 +364,9 @@ async function saveTrip(pts, to, opts = {}) {
   const id = pts[0][0];
   let ai = null;
   try { ai = aiGrade(pts); } catch (e) { log.add('aiGrade', { error: String(e) }); }
+  if (ai && ai.score != null) s.ai = { components: ai.components, maxima: ai.maxima, hardAccel: ai.hardAccel, corners: ai.corners, overspeed: ai.overspeed, speedAssessed: ai.speedAssessed, label: ai.label, control: ai.control };
   if (ai && ai.score != null) Object.assign(s, { score: Math.round(ai.score), scoreLabel: ai.label, control: ai.control != null ? Math.round(ai.control) : s.control, hardBrakes: ai.hardBrakes });
-  const rec = { id, start: id, end: pts[pts.length - 1][0], distanceKm: s.distanceKm, totalMin: s.totalMin, movingMin: s.movingMin, trafficMin: s.trafficMin, avgKmh: s.avgKmh, topKmh: s.topKmh, score: s.score, scoreLabel: s.scoreLabel, control: s.control, hardBrakes: s.hardBrakes, headline: s.headline, from: s.startName, to: s.endName || to || '', driver: opts.driver || settings.driver || 'Me' };
+  const rec = { id, start: id, end: pts[pts.length - 1][0], distanceKm: s.distanceKm, totalMin: s.totalMin, movingMin: s.movingMin, trafficMin: s.trafficMin, avgKmh: s.avgKmh, topKmh: s.topKmh, score: s.score, scoreLabel: s.scoreLabel, control: s.control, hardBrakes: s.hardBrakes, headline: s.headline, from: s.startName, to: s.endName || to || '', driver: opts.driver || settings.driver || 'Me', ai: s.ai || null };
   await db.put(id, pts);
   log.add('trip', { km: +s.distanceKm.toFixed(1), score: s.score, imported: !!opts.imported });
   trips = [rec, ...trips.filter((t) => t.id !== id)].sort((a, b) => b.start - a.start);
@@ -495,26 +496,6 @@ function draw() {
 // plus one Start / Stop button. While moving, nothing reacts to taps.
 const limitSign = (kmh) => `<div class="limit">${kmh}</div>`;
 const hms = (s) => { s = Math.max(0, Math.round(s)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
-function gauge() {
-  const v = Math.round(speedKmh()), lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, max = 240, L = 424.1, C = 565.5;
-  const val = (Math.min(max, v) / max) * L, rz = lim ? (Math.min(max, lim) / max) * L : null;
-  return `<div class="tile gcard${S.over ? ' over' : ''}">
-    <svg class="gs" viewBox="0 5 240 210" aria-hidden="true"><g transform="rotate(135 120 110)" fill="none" stroke-width="13">
-      <circle class="g-trk" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${L} ${C}"/>
-      ${rz != null ? `<circle class="g-rz" cx="120" cy="110" r="90" stroke-dasharray="0 ${rz.toFixed(1)} ${(L - rz).toFixed(1)} ${C}"/>` : ''}
-      <circle class="g-val" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${Math.max(0.1, val).toFixed(1)} ${C}"/></g>
-      <text class="g-v" x="120" y="128" text-anchor="middle">${v}</text><text class="g-u" x="120" y="150" text-anchor="middle">km/h</text>
-      <text class="g-n" x="48" y="186" text-anchor="middle">0</text><text class="g-n" x="192" y="186" text-anchor="middle">${max}</text></svg>
-    <div class="g-sign${lim ? '' : ' dim'}">${limitSign(lim ?? '––')}</div>
-    ${S.over ? '<div class="g-warn">Slow down</div>' : S.road?.cameraAheadM >= 0 ? `<div class="g-warn">Camera ${Math.round(S.road.cameraAheadM)} m</div>` : ''}</div>`;
-}
-function gTile(kind) {
-  const brk = kind === 'brake', a = brk ? Math.max(0, -motion.a) : Math.max(0, motion.a);
-  const peak = brk ? motion.peakBrake : motion.peakAccel, w = Math.min(100, a / 4 * 100);
-  return `<div class="tile gx${brk && a >= 3 ? ' hot' : ''}"><div class="label">${brk ? 'Brake' : 'Accel'}</div>
-    <div class="big">${a.toFixed(1)}<span class="unit">m/s²</span></div>
-    <div class="gbar ${brk ? 'b' : 'a'}"><i style="width:${w.toFixed(0)}%"></i></div><div class="sub">peak ${peak.toFixed(1)}</div></div>`;
-}
 function tripTile() {
   const c = S.car, t0 = tripRec.points[0]?.[0];
   const secs = S.recording && t0 ? ((S.fix?.time ?? Date.now()) - t0) / 1000 : (c?.movingSeconds ?? 0);
@@ -531,27 +512,105 @@ function tiltTile() {
   const note = ({ denied: 'tap to allow', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
   return `<div class="tile tiltT" role="button" data-act="tiltTap"><div class="label">Tilt${t.ok ? '' : ` · <span class="tnote2">${note || 'tap to start'}</span>`}</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div></div>`;
 }
-function scoreTile() {
-  const v = liveScore.value, nxt = liveScore.nextClock();
-  const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
-  return `<div class="tile"><div class="label">AI score · ${Math.round(liveScore.every() / 60000)} min</div><div class="big ${col}">${v ?? '–'}</div>
-    <div class="sub ellip">${v == null ? (S.recording && nxt ? `first at ${nxt}` : 'grades you while you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
-}
 function recButton() {
   if (S.recording) return S.moving
     ? '<div class="recbtn on locked"><i></i>Recording · saves when you stop</div>'
     : '<button class="recbtn on" data-act="recToggle"><i></i>Stop &amp; save</button>';
   return `<button class="recbtn" data-act="recToggle">Start</button>`;
 }
+function gauge() {
+  const v = Math.round(gaugeAnim.shown), lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, max = 240, L = 424.1, C = 565.5;
+  const val = (Math.min(max, gaugeAnim.shown) / max) * L, rz = lim ? (Math.min(max, lim) / max) * L : null;
+  return `<div class="tile gcard${S.over ? ' over' : ''}">
+    <svg class="gs" viewBox="0 5 240 210" aria-hidden="true"><g transform="rotate(135 120 110)" fill="none" stroke-width="13">
+      <circle class="g-trk" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${L} ${C}"/>
+      ${rz != null ? `<circle class="g-rz" cx="120" cy="110" r="90" stroke-dasharray="0 ${rz.toFixed(1)} ${(L - rz).toFixed(1)} ${C}"/>` : ''}
+      <circle class="g-val" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${Math.max(0.1, val).toFixed(1)} ${C}"/></g>
+      <text class="g-v" x="120" y="128" text-anchor="middle">${v}</text><text class="g-u" x="120" y="150" text-anchor="middle">km/h</text>
+      <text class="g-n" x="48" y="186" text-anchor="middle">0</text><text class="g-n" x="192" y="186" text-anchor="middle">${max}</text></svg>
+    <div class="g-sign${lim ? '' : ' dim'}">${limitSign(lim ?? '––')}</div>
+    ${S.over ? '<div class="g-warn">Slow down</div>' : S.road?.cameraAheadM >= 0 ? `<div class="g-warn">Camera ${Math.round(S.road.cameraAheadM)} m</div>` : ''}</div>`;
+}
+// Smooth speedometer: the needle and number glide to the latest speed 60 times a second
+// instead of jumping once per GPS fix. Only the gauge's own elements are touched here.
+const gaugeAnim = {
+  shown: 0, last: 0,
+  frame(t) {
+    const target = speedKmh(), dt = this.last ? Math.min(0.1, (t - this.last) / 1000) : 0.016; this.last = t;
+    this.shown += (target - this.shown) * (1 - Math.exp(-dt / 0.18));
+    if (Math.abs(target - this.shown) < 0.05) this.shown = target;
+    const g = document.querySelector('#pg0 .gcard');
+    if (g) {
+      const L = 424.1, C = 565.5, v = g.querySelector('.g-v'), a = g.querySelector('.g-val'), n = String(Math.round(this.shown));
+      if (v && v.textContent !== n) v.textContent = n;
+      if (a) a.setAttribute('stroke-dasharray', `${Math.max(0.1, Math.min(240, this.shown) / 240 * L).toFixed(1)} ${C}`);
+    }
+    requestAnimationFrame((x) => this.frame(x));
+  },
+};
+requestAnimationFrame((x) => gaugeAnim.frame(x));
+// One bar for speeding up and braking: green grows right from the middle, red grows left.
+function gTile() {
+  const a = motion.a, w = Math.min(50, Math.abs(a) / 4 * 50);
+  const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
+  return `<div class="tile gx2${a <= -3 ? ' hot' : ''}"><div class="gx-top"><span class="label">Accel · Brake</span><span class="gx-word">${word}</span></div>
+    <div class="gx-row"><span class="gx-pk">brake<b>${motion.peakBrake.toFixed(1)}</b></span>
+      <div class="gbar2"><i class="gb-mid"></i><i class="${a >= 0 ? 'gb-acc' : 'gb-brk'}" style="left:${a >= 0 ? 50 : 50 - w}%;width:${w.toFixed(1)}%"></i></div>
+      <span class="gx-pk r">accel<b>${motion.peakAccel.toFixed(1)}</b></span></div>
+    <div class="big gx-v ${a <= -3 ? 'bad' : ''}">${a > -0.05 ? '+' : '−'}${Math.abs(a).toFixed(1)}<span class="unit">m/s²</span></div></div>`;
+}
+function scoreTile() {
+  const live = S.recording, last = trips[0];
+  const v = live ? liveScore.value : liveScore.final ? liveScore.value : last?.score >= 0 ? Math.round(last.score) : null;
+  const label = live ? 'This drive' : 'Last drive';
+  const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
+  const nxt = liveScore.nextClock();
+  const sub = live ? (v == null ? (nxt ? `first at ${nxt}` : 'starting') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`) : v == null ? 'none yet' : 'details →';
+  return `<div class="tile sc"><div class="label">AI score</div><div class="big ${col}">${v ?? '–'}</div><div class="sub ellip">${label.toLowerCase()} · ${sub}</div></div>`;
+}
 function dashView() {
-  return `<div class="dash">${topBar()}<div class="dgrid">
-    <div class="dg-g">${gauge()}</div>
-    ${tripTile()}${gTile('accel')}
-    ${altTile()}${gTile('brake')}
-    ${tiltTile()}${scoreTile()}
-    <div class="dg-rec">${recButton()}</div></div>
+  return `<div class="dash">${topBar()}<div class="dgrid2">
+    <div class="d-g">${gauge()}</div>
+    <div class="d-rec">${recButton()}</div>
+    <div class="d-trip">${tripTile()}</div><div class="d-alt">${altTile()}</div>
+    <div class="d-tilt">${tiltTile()}</div><div class="d-sc">${scoreTile()}</div>
+    <div class="d-gx">${gTile()}</div></div>
     <div class="dmsg">${S.locationDenied ? 'Location is off for Safari: Settings → Privacy → Location Services → Safari Websites → While Using.' : !S.fix ? 'Waiting for GPS…' : S.recording ? 'Recording. Saves by itself after 3 min stopped.' : 'Press Start, or just drive: it records by itself.'}</div>
     ${S.moving ? '' : pageDots()}</div>`;
+}
+// Page 2: how the score was made (this drive, or the last one), then today's drives.
+function scoreDetail() {
+  const live = S.recording && liveScore.detail, last = trips[0];
+  const d = live ? liveScore.detail : liveScore.final && liveScore.detail ? liveScore.detail : last?.ai ? { ...last.ai, score: last.score, hardBrakes: last.hardBrakes } : null;
+  const title = live ? 'This drive so far' : 'Last drive';
+  if (!d || d.score == null) return `<div class="tile sd"><div class="label">AI score · ${title}</div><div class="sd-empty">${S.recording ? `The first grade comes ${liveScore.nextClock() ? `at ${liveScore.nextClock()}` : 'after 10 minutes of driving'}.` : 'Drive for a few minutes and the AI grades how you drove: speed, braking, speeding up, cornering and smoothness.'}</div></div>`;
+  const names = { speedDiscipline: 'Speed', braking: 'Braking', acceleration: 'Speeding up', cornering: 'Cornering', consistency: 'Smoothness' };
+  const bars = Object.entries(names).map(([k, n]) => {
+    const got = d.components?.[k], max = d.maxima?.[k];
+    if (got == null || !max) return `<div class="sd-row"><span>${n}</span><div class="sd-bar"><i style="width:0"></i></div><b class="muted">n/a</b></div>`;
+    const p = Math.max(0, Math.min(1, got / max));
+    return `<div class="sd-row"><span>${n}</span><div class="sd-bar"><i style="width:${(p * 100).toFixed(0)}%;background:${p >= .85 ? 'var(--good)' : p >= .6 ? 'var(--warn)' : 'var(--bad)'}"></i></div><b>${Math.round(got)}/${max}</b></div>`;
+  }).join('');
+  const col = d.score >= 85 ? 'good' : d.score >= 65 ? '' : 'bad';
+  return `<div class="tile sd"><div class="sd-head"><div><div class="label">AI score · ${title}</div><div class="big ${col}">${Math.round(d.score)}<span class="unit">${esc(d.label || '')}</span></div></div>
+    <div class="sd-ev"><span>${d.hardBrakes ?? 0} hard brakes</span><span>${d.hardAccel ?? 0} hard starts</span><span>${d.corners ?? 0} sharp turns</span>${d.control != null ? `<span>control ${Math.round(d.control)}</span>` : ''}</div></div>
+    <div class="sd-bars">${bars}</div>${d.speedAssessed === false ? '<div class="sub">No speed limits on this road, so Speed isn\'t graded.</div>' : ''}</div>`;
+}
+function todayView() {
+  const from = new Date(new Date(S.now).setHours(0, 0, 0, 0)).getTime();
+  const list = trips.filter((t) => t.start >= from);
+  const kmT = list.reduce((a, t) => a + t.distanceKm, 0), minT = list.reduce((a, t) => a + t.totalMin, 0);
+  const ok = list.filter((t) => t.score >= 0), dk = ok.reduce((a, t) => a + t.distanceKm, 0);
+  const score = dk ? Math.round(ok.reduce((a, t) => a + t.score * t.distanceKm, 0) / dk) : null;
+  const MAXD = 3, more = Math.max(0, list.length - MAXD);
+  const rows = list.length ? list.slice(0, MAXD).map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
+      <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
+      <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') + (more ? `<div class="muted drv-more">+ ${more} earlier drive${more === 1 ? '' : 's'} today</div>` : '')
+    : '<div class="muted drv-more">No drives saved today yet.</div>';
+  return `<div class="today2"><div class="t-sd">${scoreDetail()}</div>
+    <div class="t-day"><div class="label">Today · ${dayText(S.now)}</div>
+      <div class="t-sum"><span><b>${score ?? '–'}</b> score</span><span><b>${km(kmT)}</b> km</span><span><b>${Math.round(minT)}</b> min</span><span><b>${list.length}</b> drive${list.length === 1 ? '' : 's'}</span></div>
+      <div class="drvs">${rows}</div></div></div>`;
 }
 function driveView() { return dashView(); }
 function topBar() {
@@ -559,27 +618,6 @@ function topBar() {
   const li = (on, warn, txt) => `<span class="li${on ? ' ok' : warn ? ' warn' : ''}"><i></i>${txt}</span>`;
   return `<div class="topbar"><b class="brand">SPEEDO</b><div class="lights">${li(!!S.fix && !S.demo, S.demo, 'GPS')}${li(t.ok, t.state === 'cal', 'TILT')}${li(S.recording, false, 'REC')}</div>
     <span class="tb-r">${S.demo ? '<span class="demo">DEMO DATA</span>' : S.fix ? `±${Math.round(S.fix.accuracy ?? 0)} m` : 'GPS off'}</span></div>`;
-}
-// Second page: today's driving performance and today's drives (from → to). Swipe or tap the dots.
-function todayView() {
-  const from = new Date(new Date(S.now).setHours(0, 0, 0, 0)).getTime();
-  const list = trips.filter((t) => t.start >= from);
-  const kmT = list.reduce((a, t) => a + t.distanceKm, 0), minT = list.reduce((a, t) => a + t.totalMin, 0);
-  const wavg = (k) => { const ok = list.filter((t) => t[k] >= 0); const d = ok.reduce((a, t) => a + t.distanceKm, 0); return d ? Math.round(ok.reduce((a, t) => a + t[k] * t.distanceKm, 0) / d) : null; };
-  const score = wavg('score'), control = wavg('control');
-  const brakes = list.reduce((a, t) => a + (t.hardBrakes || 0), 0), top = list.reduce((a, t) => Math.max(a, t.topKmh || 0), 0);
-  const traffic = list.reduce((a, t) => a + (t.trafficMin || 0), 0), moving = list.reduce((a, t) => a + (t.movingMin || 0), 0);
-  const st = (l, v, u = '') => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
-  const MAXD = 4, more = Math.max(0, list.length - MAXD);
-  const rows = list.length ? list.slice(0, MAXD).map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
-      <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min · ${Math.round(t.avgKmh || 0)} km/h average${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
-      <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') + (more ? `<div class="muted" style="font-size:13px;padding:0 4px">+ ${more} earlier drive${more === 1 ? '' : 's'} today</div>` : '') : '<div class="muted" style="padding:18px 4px">No drives saved today yet. Each drive is saved by itself when you stop for 3 minutes.</div>';
-  return `<div class="today"><div class="col td-left"><div class="label">Today · ${dayText(S.now)}</div>
-      <div class="row">${st('Score', score ?? '–')}${st('Control', control ?? '–')}</div>
-      <div class="row">${st('Distance', km(kmT), 'km')}${st('Driving', Math.round(minT), 'min')}</div>
-      <div class="row">${st('Hard brakes', brakes)}${st('Top', Math.round(top), 'km/h')}</div>
-      <div class="muted" style="font-size:14px">${list.length} drive${list.length === 1 ? '' : 's'} · ${Math.round(moving)} min moving · ${Math.round(traffic)} min in traffic</div></div>
-    <div class="col grow td-right"><div class="label">Drives today</div><div class="drvs">${rows}</div></div></div>`;
 }
 const pageDots = () => `<div class="dots"><button class="${S.page ? '' : 'on'}" data-act="page" data-p="0" aria-label="Main page"></button><button class="${S.page ? 'on' : ''}" data-act="page" data-p="1" aria-label="Today's drives"></button></div>`;
 // ---------- Swiping between the two pages: the page follows the finger, then glides into place ----------
@@ -809,12 +847,25 @@ function drawMenu() {
 }
 
 // ---------- Taps ----------
-document.addEventListener('click', async (e) => {
+// Taps: the screen redraws every second (and the tilt cars 4 times a second), which can replace the
+// element under a finger mid-tap so the browser drops the click. So a tap is matched by what was
+// pressed (the action), not by the exact element: press and lift on the same action = a tap.
+const tap = { sig: null, x: 0, y: 0 };
+const sigOf = (b) => (b ? `${b.dataset.act}|${b.dataset.key || ''}|${b.dataset.p || ''}|${b.dataset.v || ''}` : null);
+document.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-act]'); tap.sig = sigOf(b); tap.x = e.clientX; tap.y = e.clientY; });
+document.addEventListener('pointerup', (e) => {
+  const sig = tap.sig; tap.sig = null;
+  wake.request(); // every touch is a chance to keep the screen on
+  if (!sig || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 12) return;
+  const under = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-act]');
+  if (sigOf(under) !== sig) return;
+  onAct(under, e);
+});
+document.addEventListener('click', (e) => { if (e.target.closest('[data-act]') && e.detail === 0) onAct(e.target.closest('[data-act]'), e); }); // keyboard
+async function onAct(b, e) {
   if (S.moving) return; // nothing to operate while driving
   if (pager.suppressClick) return; // the end of a swipe is not a tap
   voice.unlock(); wake.request(); chime.unlock();
-  const b = e.target.closest('[data-act]');
-  if (!b) return;
   const a = b.dataset.act;
   switch (a) {
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
@@ -870,7 +921,7 @@ document.addEventListener('click', async (e) => {
       break;
     }
   }
-});
+}
 document.addEventListener('input', (e) => {
   const el = e.target;
   if (el.dataset.key === 'driver') { settings.driver = el.value.trim().slice(0, 16) || 'Me'; saveSettings(); }
@@ -888,13 +939,26 @@ async function shareGpx(id) {
 }
 
 // ---------- Screen on (Wake Lock) ----------
+// Keep the screen on. The Screen Wake Lock is the proper way; on iPhones where it isn't available or
+// fails (older iOS, Home Screen apps before iOS 18.4) a tiny silent looping video does the same job.
 const wake = {
-  lock: null,
+  lock: null, video: null,
   async request() {
-    if (!('wakeLock' in navigator) || this.lock || document.visibilityState !== 'visible') return;
-    try { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); } catch {}
+    if (document.visibilityState !== 'visible') return;
+    if ('wakeLock' in navigator && !this.lock) {
+      try { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); return; } catch (e) { log.add('wake', { error: String(e.message || e) }); }
+    }
+    if (this.lock) return;
+    if (!this.video) {
+      const v = document.createElement('video');
+      v.setAttribute('playsinline', ''); v.setAttribute('muted', ''); v.muted = true; v.loop = true; v.src = 'nosleep.mp4';
+      v.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0';
+      document.body.appendChild(v); this.video = v;
+    }
+    if (this.video.paused) this.video.play().catch(() => {});
   },
 };
+setInterval(() => wake.request(), 15000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake.request(); });
 
 // ---------- Start ----------

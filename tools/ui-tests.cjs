@@ -25,9 +25,9 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
   {
     const p = await newPage();
     for (let i = 0; i < 15; i++) { await p.context().setGeolocation({ ...north(i % 2 ? 4 : -4), accuracy: 10 }); await p.waitForTimeout(1000); }
-    const v = await txt(p, '.g-v'), acc = await txt(p, '.gx .big'), brk = await p.locator('.gx .big').nth(1).innerText();
+    const v = await txt(p, '#pg0 .g-v'), acc = await txt(p, '#pg0 .gx-v'), word = await txt(p, '#pg0 .gx-word');
     check(v.trim() === '0', 'standing still shows 0 km/h', `got "${v}"`);
-    check(acc.startsWith('0.0') && brk.startsWith('0.0'), 'standing still shows no speeding up or braking', `accel "${acc}" brake "${brk}"`);
+    check(/^[+−]0\.0/.test(acc) && word === 'Steady', 'standing still shows no speeding up or braking', `"${acc}" ${word}`);
     check(!(await recOn(p)), 'standing still does not start recording');
     check(/^Start/.test((await txt(p, '.recbtn')).trim()), 'Start button is shown');
     const body = await p.locator('body').innerText();
@@ -40,9 +40,13 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     await p.click('.recbtn'); await p.waitForTimeout(600);
     check(!(await recOn(p)), 'Stop turns recording off');
     check(/too short|saved/i.test(await txt(p, '#notice')), 'Stop says what happened', await txt(p, '#notice'));
+    // 2b. Tapping the tilt card asks for motion access even while the screen redraws.
+    await p.evaluate(() => { window.__asked = 0; window.DeviceOrientationEvent = window.DeviceOrientationEvent || function () {}; DeviceOrientationEvent.requestPermission = () => { window.__asked++; return Promise.resolve('denied'); }; });
+    await p.click('#pg0 .tiltT'); await p.waitForTimeout(300);
+    check(await p.evaluate(() => window.__asked) >= 1, 'tapping the tilt card asks for motion access');
     // 3. Second page.
     await p.click('#pg0 .dots button >> nth=1'); await p.waitForTimeout(400);
-    await p.waitForTimeout(500); check(/Drives today/i.test(await p.locator('#pg1').innerText()), 'second page shows today\'s drives');
+    await p.waitForTimeout(500); check(/Today ·/i.test(await p.locator('#pg1').innerText()), 'second page shows today\'s drives');
     await p.click('#pg1 .dots button >> nth=0'); await p.waitForTimeout(400);
     check(await p.locator('.gcard').count() === 1, 'first page is the dashboard');
     await p.context().close();
@@ -57,9 +61,10 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
         const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
         const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
         const cur = document.querySelector(`#pg${new URLSearchParams(location.search).get('page') || 0}`) || document;
-        const cards = [...cur.querySelectorAll('.dash .tile, .recbtn')];
-        for (const c of cards) for (const k of c.querySelectorAll('.label, .big, .sub, .tv, .tl, svg, i')) {
-          if (k.closest('.gs') && k.tagName !== 'svg') continue;
+        const cards = [...cur.querySelectorAll('.dash .tile, .recbtn, .t-sum span, .drv')];
+        for (const c of cards) for (const k of c.querySelectorAll('.label, .big, .sub, .tv, .tl, svg, i, b, .sd-row, .drv-ft')) {
+          if ((k.closest('.gs') || k.closest('svg')) && k.tagName !== 'svg') continue;
+          if (k.closest('.gbar2') || k.closest('.sd-bar')) continue;
           if (r(k).width === 0 && r(k).height === 0) continue;
           if (!inside(r(k), r(c))) out.push(`${c.className}: "${(k.textContent || k.tagName).trim().slice(0, 20)}" spills out`);
         }
@@ -75,6 +80,8 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
         }
         const pgEl = document.querySelector(`#pg${new URLSearchParams(location.search).get('page') || 0}`);
         if (pgEl) for (const k of pgEl.querySelectorAll('.tile, .recbtn, .drv, .dots')) if (r(k).bottom > innerHeight + 1 || r(k).height < 1) out.push(`off screen: ${k.className}`);
+        const grid = cur.querySelector('.dgrid2, .today2');
+        if (grid && r(grid).bottom < innerHeight - 90) out.push(`blocks don't fill the screen: ${Math.round(innerHeight - r(grid).bottom)}px empty below`);
         if (top && r(top).top < 12) out.push(`header too close to the top edge (${Math.round(r(top).top)}px)`);
         return out;
       });
@@ -99,7 +106,7 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     const end = await tx();
     check(Math.abs(end + W) < 2, 'swipe left settles on page 2', `end ${Math.round(end)} of ${-W}`);
     check(during > end + 1, 'it glides into place (animated, not a jump)', `${Math.round(during)} -> ${Math.round(end)}`);
-    check(/Drives today/i.test(await p.locator('#pg1').innerText()), 'page 2 content is there');
+    check(/Today ·/i.test(await p.locator('#pg1').innerText()), 'page 2 content is there');
     await p.mouse.move(300, 200); await p.mouse.down(); for (let x = 310; x <= 360; x += 10) { await p.mouse.move(x, 200); await p.waitForTimeout(60); } await p.waitForTimeout(150); await p.mouse.up(); await p.waitForTimeout(700);
     check(Math.abs((await tx()) + W) < 2, 'a short drag springs back');
     await p.mouse.move(200, 200); await p.mouse.down(); await p.mouse.move(700, 202, { steps: 12 }); await p.mouse.up(); await p.waitForTimeout(700);

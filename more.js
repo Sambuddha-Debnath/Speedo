@@ -236,7 +236,10 @@ export const tilt = {
   },
   /** Call from a tap: iPhone asks for Motion & Orientation access once. */
   ask() {
-    if (this.state === 'ok' || this.state === 'wait' || this.state === 'cal' || this.asking) return;
+    if (this.state === 'ok' || this.state === 'cal' || this.asking) return;
+    if (this.state === 'wait' && Date.now() - this.t0 < 2500) return; // still starting
+    const DM = window.DeviceMotionEvent;
+    if (DM && typeof DM.requestPermission === 'function') DM.requestPermission().catch(() => {});
     const DO = window.DeviceOrientationEvent;
     if (!DO) { this.state = 'none'; return; }
     if (typeof DO.requestPermission === 'function') {
@@ -392,7 +395,8 @@ export function aiGrade(pts) {
   const safety = calculateScore(samples, events), control = calculateControlScore(samples);
   const n = (t) => events.filter((e) => e.eventType === t).length;
   return { score: safety.score, label: safety.label, control: control.score, controlLabel: control.label,
-    hardBrakes: n('possible_harsh_braking'), hardAccel: n('possible_harsh_acceleration'), corners: n('possible_sharp_corner'), overspeed: n('overspeed') };
+    hardBrakes: n('possible_harsh_braking'), hardAccel: n('possible_harsh_acceleration'), corners: n('possible_sharp_corner'), overspeed: n('overspeed'),
+    components: safety.components || null, maxima: safety.maxima || null, notes: safety.notes || [], speedAssessed: !!safety.speedAssessed };
 }
 function toSamples(pts) {
   return pts.map((p) => ({
