@@ -409,3 +409,32 @@ button.stile { text-align: left; color: inherit; font: inherit; }
   .dash .dots { position: static; transform: none; align-self: center; }
   .dash .today { flex: none; }
 }
+
+/* ---------- Two pages that each fit the screen: no scrolling anywhere; swipe slides between them ---------- */
+#screen { overflow: hidden !important; flex-direction: row !important; }
+#pager { flex: 1; min-width: 0; height: 100%; overflow: hidden; touch-action: pan-y; }
+#track { display: flex; width: 200%; height: 100%; will-change: transform; }
+.pg { width: 50%; height: 100%; min-width: 0; display: flex; overflow: hidden; }
+.pg > .dash { height: 100%; min-height: 0 !important; }
+.dash .dots { position: static !important; transform: none !important; align-self: center; flex: none; margin-top: -4px; }
+.dash .today { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.drvs { overflow: hidden !important; }
+@media (orientation: portrait) {
+  #app { padding-top: calc(16px + var(--st)); padding-bottom: calc(20px + var(--sb)); }
+  .dash { gap: 8px; }
+  .dgrid { flex: 1 1 auto !important; min-height: 0; grid-template-rows: minmax(0, 1.55fr) minmax(0, .55fr) repeat(3, minmax(0, 1fr)) !important; }
+  .dash .tile { min-height: 0 !important; padding: 6px 12px; }
+  .dash .tile .big { font-size: clamp(20px, 4.2vh, 34px); }
+  .dash .tile .sub { font-size: clamp(10px, 1.7vh, 13px); }
+  .dash .label { font-size: clamp(9px, 1.5vh, 11px); }
+  .gbar { margin-top: 3px; height: 6px; }
+  .tiltT .tilt svg { height: clamp(18px, 4.2vh, 34px) !important; }
+  .tiltT .tv { font-size: clamp(12px, 2.2vh, 18px); }
+  .recbtn { font-size: clamp(18px, 3.4vh, 28px); }
+  .today .row .tile .big { font-size: clamp(20px, 3.8vh, 30px); }
+  .today { gap: 8px; }
+  .today .col { gap: 6px; }
+  .drv { padding: 6px 12px; }
+  .drv-ft { font-size: 15px; } .drv-s { font-size: 22px; }
+}
+@media (max-height: 420px) { .tiltT .tl { display: none; } .tiltT .tilt svg { height: clamp(18px, 7vh, 30px) !important; } }

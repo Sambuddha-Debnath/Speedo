@@ -41,9 +41,9 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     check(!(await recOn(p)), 'Stop turns recording off');
     check(/too short|saved/i.test(await txt(p, '#notice')), 'Stop says what happened', await txt(p, '#notice'));
     // 3. Second page.
-    await p.click('.dots button >> nth=1'); await p.waitForTimeout(400);
-    check(/Drives today/i.test(await p.locator('body').innerText()), 'second page shows today\'s drives');
-    await p.click('.dots button >> nth=0'); await p.waitForTimeout(400);
+    await p.click('#pg0 .dots button >> nth=1'); await p.waitForTimeout(400);
+    await p.waitForTimeout(500); check(/Drives today/i.test(await p.locator('#pg1').innerText()), 'second page shows today\'s drives');
+    await p.click('#pg1 .dots button >> nth=0'); await p.waitForTimeout(400);
     check(await p.locator('.gcard').count() === 1, 'first page is the dashboard');
     await p.context().close();
   }
@@ -56,17 +56,25 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
         const out = [], r = (e) => e.getBoundingClientRect();
         const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
         const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        const cards = [...document.querySelectorAll('.dash .tile, .recbtn')];
+        const cur = document.querySelector(`#pg${new URLSearchParams(location.search).get('page') || 0}`) || document;
+        const cards = [...cur.querySelectorAll('.dash .tile, .recbtn')];
         for (const c of cards) for (const k of c.querySelectorAll('.label, .big, .sub, .tv, .tl, svg, i')) {
           if (k.closest('.gs') && k.tagName !== 'svg') continue;
+          if (r(k).width === 0 && r(k).height === 0) continue;
           if (!inside(r(k), r(c))) out.push(`${c.className}: "${(k.textContent || k.tagName).trim().slice(0, 20)}" spills out`);
         }
         for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) if (hit(r(cards[i]), r(cards[j]))) out.push(`cards overlap: ${cards[i].className} / ${cards[j].className}`);
-        const msg = document.querySelector('.dmsg'), top = document.querySelector('.topbar');
+        const msg = cur.querySelector('.dmsg'), top = cur.querySelector('.topbar');
         if (msg && msg.textContent.trim()) for (const c of cards) if (hit(r(msg), r(c))) out.push(`message overlaps ${c.className}`);
         for (const c of cards) if (top && hit(r(top), r(c))) out.push(`header overlaps ${c.className}`);
         const rb = document.querySelector('.recbtn');
         if (rb && r(rb).bottom > innerHeight) out.push(`Start button is below the screen (${Math.round(r(rb).bottom)} > ${innerHeight})`);
+        for (const el of document.querySelectorAll('body *')) {
+          const cs = getComputedStyle(el);
+          if (/(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) out.push(`scrolls: ${el.id || el.className}`);
+        }
+        const pgEl = document.querySelector(`#pg${new URLSearchParams(location.search).get('page') || 0}`);
+        if (pgEl) for (const k of pgEl.querySelectorAll('.tile, .recbtn, .drv, .dots')) if (r(k).bottom > innerHeight + 1 || r(k).height < 1) out.push(`off screen: ${k.className}`);
         if (top && r(top).top < 12) out.push(`header too close to the top edge (${Math.round(r(top).top)}px)`);
         return out;
       });
@@ -74,6 +82,30 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
       await p.screenshot({ path: `/tmp/layout-${name}-${page + 1}.png` }).catch(() => {});
       await ctx.close();
     }
+  }
+  // 6. Swipe: the page follows the finger and settles on the next page; a short drag springs back.
+  {
+    const p = await newPage('?nostart');
+    const tx = () => p.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('track')).transform).m41);
+    const W = await p.evaluate(() => document.getElementById('pager').clientWidth);
+    await p.mouse.move(600, 200); await p.mouse.down();
+    for (let x = 600; x >= 380; x -= 20) { await p.mouse.move(x, 202); await p.waitForTimeout(16); }
+    const mid = await tx();
+    check(mid < -150 && mid > -W, 'page follows the finger while swiping', `translate ${Math.round(mid)}`);
+    for (let x = 380; x >= 200; x -= 30) { await p.mouse.move(x, 204); await p.waitForTimeout(16); }
+    await p.mouse.up(); await p.waitForTimeout(120);
+    const during = await tx();
+    await p.waitForTimeout(600);
+    const end = await tx();
+    check(Math.abs(end + W) < 2, 'swipe left settles on page 2', `end ${Math.round(end)} of ${-W}`);
+    check(during > end + 1, 'it glides into place (animated, not a jump)', `${Math.round(during)} -> ${Math.round(end)}`);
+    check(/Drives today/i.test(await p.locator('#pg1').innerText()), 'page 2 content is there');
+    await p.mouse.move(300, 200); await p.mouse.down(); for (let x = 310; x <= 360; x += 10) { await p.mouse.move(x, 200); await p.waitForTimeout(60); } await p.waitForTimeout(150); await p.mouse.up(); await p.waitForTimeout(700);
+    check(Math.abs((await tx()) + W) < 2, 'a short drag springs back');
+    await p.mouse.move(200, 200); await p.mouse.down(); await p.mouse.move(700, 202, { steps: 12 }); await p.mouse.up(); await p.waitForTimeout(700);
+    check(Math.abs(await tx()) < 2, 'swipe right goes back to page 1');
+    check(p.errs.length === 0, 'no script errors (swipe)', p.errs.join(' | '));
+    await p.context().close();
   }
   // 4. Driving off: recording starts by itself and the screen locks.
   {

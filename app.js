@@ -481,8 +481,13 @@ function draw() {
   applyLook();
   $('#dot').style.background = S.demo ? 'var(--warn)' : S.fix ? 'var(--good)' : 'var(--muted)';
   document.body.classList.toggle('hud', !!settings.hud && !!S.moving);
-  if (S.moving) { $('#screen').innerHTML = driveView(); return; }
-  $('#screen').innerHTML = homeView(); // two pages only: the main screen and today's drives
+  // Two pages side by side in a track; only their insides are redrawn, so a swipe in progress
+  // (and the slide animation) isn't interrupted by the once-a-second refresh.
+  if (!$('#pager')) $('#screen').innerHTML = '<div id="pager"><div id="track"><section class="pg" id="pg0"></section><section class="pg" id="pg1"></section></div></div>';
+  if (S.moving && S.page) S.page = 0; // driving: always the dashboard
+  $('#pg0').innerHTML = dashView();
+  $('#pg1').innerHTML = S.moving ? '' : `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`;
+  if (!pager.dragging) pager.place(true);
 }
 
 // ---------- Page 1: the dashboard (the old Speedo layout, without the map) ----------
@@ -565,9 +570,10 @@ function todayView() {
   const brakes = list.reduce((a, t) => a + (t.hardBrakes || 0), 0), top = list.reduce((a, t) => Math.max(a, t.topKmh || 0), 0);
   const traffic = list.reduce((a, t) => a + (t.trafficMin || 0), 0), moving = list.reduce((a, t) => a + (t.movingMin || 0), 0);
   const st = (l, v, u = '') => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
-  const rows = list.length ? list.map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
+  const MAXD = 4, more = Math.max(0, list.length - MAXD);
+  const rows = list.length ? list.slice(0, MAXD).map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
       <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min · ${Math.round(t.avgKmh || 0)} km/h average${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
-      <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') : '<div class="muted" style="padding:18px 4px">No drives saved today yet. Each drive is saved by itself when you stop for 3 minutes.</div>';
+      <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') + (more ? `<div class="muted" style="font-size:13px;padding:0 4px">+ ${more} earlier drive${more === 1 ? '' : 's'} today</div>` : '') : '<div class="muted" style="padding:18px 4px">No drives saved today yet. Each drive is saved by itself when you stop for 3 minutes.</div>';
   return `<div class="today"><div class="col td-left"><div class="label">Today · ${dayText(S.now)}</div>
       <div class="row">${st('Score', score ?? '–')}${st('Control', control ?? '–')}</div>
       <div class="row">${st('Distance', km(kmT), 'km')}${st('Driving', Math.round(minT), 'min')}</div>
@@ -576,10 +582,51 @@ function todayView() {
     <div class="col grow td-right"><div class="label">Drives today</div><div class="drvs">${rows}</div></div></div>`;
 }
 const pageDots = () => `<div class="dots"><button class="${S.page ? '' : 'on'}" data-act="page" data-p="0" aria-label="Main page"></button><button class="${S.page ? 'on' : ''}" data-act="page" data-p="1" aria-label="Today's drives"></button></div>`;
-function homeView() {
-  if (S.page) return `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`;
-  return dashView();
-}
+// ---------- Swiping between the two pages: the page follows the finger, then glides into place ----------
+const pager = {
+  dragging: false, x0: 0, y0: 0, t0: 0, dx: 0, decided: false, shown: -1,
+  place(animate) {
+    const t = $('#track'); if (!t) return;
+    if (this.shown === S.page && !animate) return;
+    t.style.transition = animate && this.shown !== -1 ? 'transform .38s cubic-bezier(.22,.9,.3,1)' : 'none';
+    t.style.transform = `translate3d(${-S.page * 50}%,0,0)`;
+    this.shown = S.page;
+  },
+  down(e) {
+    if (S.moving || !e.isPrimary) return;
+    this.x0 = e.clientX; this.y0 = e.clientY; this.t0 = performance.now(); this.dx = 0; this.decided = false; this.active = true;
+  },
+  move(e) {
+    if (!this.active) return;
+    const dx = e.clientX - this.x0, dy = e.clientY - this.y0;
+    if (!this.decided) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      this.decided = true; this.dragging = Math.abs(dx) > Math.abs(dy);
+      if (!this.dragging) { this.active = false; return; }
+    }
+    const w = $('#pager').clientWidth || 1;
+    let d = dx;
+    if ((S.page === 0 && d > 0) || (S.page === 1 && d < 0)) d /= 3; // gentle stretch at the ends
+    this.dx = dx;
+    const t = $('#track'); t.style.transition = 'none';
+    t.style.transform = `translate3d(${(-S.page * w + d) / (2 * w) * 100}%,0,0)`;
+  },
+  up() {
+    if (!this.active) return;
+    this.active = false;
+    if (!this.dragging) return;
+    this.dragging = false; this.suppressClick = true; setTimeout(() => { this.suppressClick = false; }, 50);
+    const w = $('#pager').clientWidth || 1, v = this.dx / Math.max(1, performance.now() - this.t0);
+    if ((this.dx < -w * 0.22 || v < -0.4) && S.page === 0) S.page = 1;
+    else if ((this.dx > w * 0.22 || v > 0.4) && S.page === 1) S.page = 0;
+    this.shown = -2; this.place(true); render();
+  },
+};
+$('#screen').addEventListener('pointerdown', (e) => pager.down(e));
+window.addEventListener('pointermove', (e) => pager.move(e), { passive: true });
+window.addEventListener('pointerup', () => pager.up());
+window.addEventListener('pointercancel', () => pager.up());
+function homeView() { return dashView(); }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
   return `<button class="short" data-act="${place ? 'goSaved' : 'searchFor'}" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 20)}<span class="ellip">${place ? esc(label) : 'Set ' + esc(label)}</span></button>`;
@@ -764,6 +811,7 @@ function drawMenu() {
 // ---------- Taps ----------
 document.addEventListener('click', async (e) => {
   if (S.moving) return; // nothing to operate while driving
+  if (pager.suppressClick) return; // the end of a swipe is not a tap
   voice.unlock(); wake.request(); chime.unlock();
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -771,7 +819,7 @@ document.addEventListener('click', async (e) => {
   switch (a) {
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
     case 'voice': settings.voiceOn = !settings.voiceOn; saveSettings(); render(); break;
-    case 'page': S.page = +b.dataset.p; render(); break;
+    case 'page': if (pager.suppressClick) break; S.page = +b.dataset.p; pager.place(true); render(); break;
     case 'screen': S.screen = b.dataset.s; S.menuOpen = false; drawMenu(); render(); break;
     case 'closeMenu': S.menuOpen = false; drawMenu(); break;
     case 'range': S.tripRange = +b.dataset.i; S.selectedTrip = null; render(); break;
@@ -828,14 +876,6 @@ document.addEventListener('input', (e) => {
   if (el.dataset.key === 'driver') { settings.driver = el.value.trim().slice(0, 16) || 'Me'; saveSettings(); }
   if (el.dataset.gh) { S.gh[el.dataset.gh] = el.value.trim(); if (el.dataset.gh === 'repo') store.set('ghRepo', S.gh.repo); }
 });
-// Swipe left / right on the home screen for the second page (not while driving).
-let swipeX = null;
-$('#screen').addEventListener('touchstart', (e) => { swipeX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
-$('#screen').addEventListener('touchend', (e) => {
-  if (swipeX == null || S.moving) return;
-  const dx = e.changedTouches[0].clientX - swipeX; swipeX = null;
-  if (Math.abs(dx) > 70) { S.page = dx < 0 ? 1 : 0; render(); }
-}, { passive: true });
 $('#edge').addEventListener('click', () => { return; if (S.moving) return; S.menuOpen = true; drawMenu(); });
 async function shareGpx(id) {
   const t = trips.find((x) => x.id === id);
