@@ -84,7 +84,7 @@ struct SearchPanel: View {
         guard !q.isEmpty else { return }
         if app.searchPurpose == .go, let saved = app.places.match(q) { app.go(saved); return }
         searching = true
-        PlaceSearch.search(q, near: app.fix?.coordinate) { found in
+        PlaceSearch.search(q, near: app.here) { found in
             searching = false
             results = found
         }

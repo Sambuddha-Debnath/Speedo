@@ -175,6 +175,10 @@ final class AppState: ObservableObject {
     /// Every fix, real or demo, goes through here: car logic, roads, navigation, trips.
     func onFix(_ f: Fix) {
         fix = f
+        if !demo {
+            UserDefaults.standard.set(f.lat, forKey: "lastLat")
+            UserDefaults.standard.set(f.lon, forKey: "lastLon")
+        }
         now = f.time
         let reading = carLogic.feed(
             timeMillis: f.millis, lat: f.lat, lon: f.lon,
@@ -193,6 +197,17 @@ final class AppState: ObservableObject {
                 if altTrail.count > 400 { altTrail.removeFirst(altTrail.count - 400) }
             }
         }
+    }
+
+    /// Where the car is for searching: this fix, else the last one saved, else central Bengaluru
+    /// (the Android app's Here.best order).
+    var here: CLLocationCoordinate2D {
+        if let f = fix { return f.coordinate }
+        let d = UserDefaults.standard
+        if d.object(forKey: "lastLat") != nil {
+            return CLLocationCoordinate2D(latitude: d.double(forKey: "lastLat"), longitude: d.double(forKey: "lastLon"))
+        }
+        return CLLocationCoordinate2D(latitude: 12.9716, longitude: 77.5946)
     }
 
     var speedKmh: Double { car?.speedKmh.known ?? fix?.speedKmh ?? 0 }
