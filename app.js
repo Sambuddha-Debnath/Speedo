@@ -698,7 +698,7 @@ function placeTile(ic, label, place, purpose, key) {
   if (!place) return `<button class="ptile empty" data-act="searchFor" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n">Set ${esc(label)}</span><span class="pt-s">Tap to choose</span></button>`;
   const away = S.fix ? dist(S.fix, place) / 1000 : null;
   return `<button class="ptile" data-act="goSaved" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n ellip">${esc(label)}</span>
-    <span class="pt-d">${away != null ? `${km(away)} km away` : '&nbsp;'}</span><span class="pt-s ellip">${esc(place.sub || place.name || '')}</span></button>`;
+    <span class="pt-d">${away != null ? `${km(away)} km` : '&nbsp;'}</span><span class="pt-s ellip">${esc(place.sub || place.name || '')}</span></button>`;
 }
 function homeView() {
   if (S.page) return `<div class="calm">${topBar()}${todayView()}${pageDots()}</div>`;
