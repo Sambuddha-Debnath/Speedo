@@ -128,3 +128,20 @@ svg.chart { width: 100%; height: 100%; display: block; overflow: visible; }
   #screen > .col { width: auto !important; flex: none; }
   .list { overflow: visible; }
 }
+
+/* Hands-off driving screen: two huge readings, nothing to tap. */
+body.moving #edge { visibility: hidden; }
+.drive { flex: 1; display: flex; gap: 18px; align-items: stretch; min-width: 0; }
+.dv-speed { flex: 0 0 42%; background: var(--panel); border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.dv-speed.over { background: #E53935; color: #fff; }
+.dv-speed.over .dv-u, .dv-speed.over .dv-note { color: #fff; }
+.dv-v { font-size: clamp(110px, 42vh, 190px); font-weight: 800; line-height: .9; letter-spacing: -4px; font-variant-numeric: tabular-nums; }
+.dv-u { font-size: 22px; color: var(--muted); }
+.dv-note { font-size: 20px; font-weight: 700; color: var(--muted); }
+.dv-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.dv-turn { flex: 1; background: var(--panel); border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 14px; color: var(--accent, #1A73E8); }
+.dv-dist { font-size: clamp(56px, 20vh, 92px); font-weight: 800; color: var(--text); line-height: 1; }
+.dv-road { font-size: clamp(20px, 6.5vh, 28px); font-weight: 600; color: var(--text); margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dv-eta { background: var(--panel); border-radius: 22px; padding: 14px 20px; font-size: clamp(20px, 6.5vh, 28px); color: var(--muted); text-align: center; }
+.dv-eta b { color: var(--good); }
+@media (orientation: portrait) { .drive { flex-direction: column; } .dv-speed { flex: 0 0 44%; } }

@@ -12,7 +12,7 @@ const params = new URLSearchParams(location.search);
 // ---------- State ----------
 const S = {
   screen: 'home', menuOpen: false, fix: null, car: null, road: null, nav: null, weather: null,
-  altTrail: [], startAlt: null, demo: false, recording: false, now: new Date(), locationDenied: false,
+  altTrail: [], startAlt: null, demo: false, moving: false, recording: false, now: new Date(), locationDenied: false,
   tripRange: 0, selectedTrip: null, settingsSection: 'Voice',
 };
 const store = {
@@ -135,6 +135,7 @@ function onFix(f) {
   roads.onFix(f);
   nav.onFix(f);
   tripRec.onFix(f);
+  driving.onFix(f);
   weather.onFix(f);
   const alt = known(S.car.altitudeM);
   if (alt != null) {
@@ -146,6 +147,45 @@ function onFix(f) {
     }
   }
   render();
+}
+// ---------- Hands-off while driving ----------
+// Above 10 km/h every screen gives way to one big glance screen with nothing to tap.
+// It returns to normal after 15 s below 3 km/h (traffic lights don't bring the buttons back).
+const driving = {
+  slowSince: 0,
+  onFix(f) {
+    const v = speedKmh();
+    if (!S.moving && v >= 10) {
+      S.moving = true; S.menuOpen = false; this.slowSince = 0;
+      closeSearch(); drawMenu();
+    } else if (S.moving) {
+      if (v >= 3) this.slowSince = 0;
+      else if (!this.slowSince) this.slowSince = f.time;
+      else if (f.time - this.slowSince > 15000) { S.moving = false; this.slowSince = 0; }
+    }
+    document.body.classList.toggle('moving', !!S.moving);
+  },
+};
+function driveView() {
+  const n = S.nav, lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
+  const over = lim && v > lim + 3;
+  const left = `<div class="dv-speed${over ? ' over' : ''}"><div class="dv-v">${v}</div><div class="dv-u">km/h</div>
+    ${lim ? `<div class="row" style="justify-content:center;gap:12px;margin-top:6px">${limitSign(lim)}<span class="dv-note">${over ? 'Slow down' : 'Speed limit'}</span></div>` : ''}</div>`;
+  let right;
+  const st = n?.state;
+  if (n && st && (n.phase === 'guiding' || n.phase === 'arrived')) {
+    const arrived = n.phase === 'arrived';
+    right = `<div class="dv-turn">${icon(arrived ? 'ARRIVE' : st.nextKind, 110, 2.6)}
+      <div class="dv-dist">${arrived ? 'Arrived' : esc(st.distanceText)}</div>
+      <div class="dv-road">${esc(arrived ? n.dest.name : st.nextInstruction)}</div></div>
+      ${!arrived && n.arrival ? `<div class="dv-eta">Arrive <b>${clock(n.arrival)}</b> · ${mins(st.remainingS)}</div>` : ''}`;
+  } else if (n) {
+    right = `<div class="dv-turn"><div class="dv-road">${esc(n.message || 'Finding a route…')}</div></div>`;
+  } else {
+    right = `<div class="dv-turn"><div class="dv-dist">${clock(S.now)}</div><div class="dv-road">${esc(S.road?.roadName || '')}</div></div>
+      <div class="dv-eta">Trip ${km(S.car?.tripKm ?? 0)} km</div>`;
+  }
+  return `<div class="drive">${left}<div class="dv-right">${right}</div></div>`;
 }
 const speedKmh = () => known(S.car?.speedKmh) ?? S.fix?.speedKmh ?? 0;
 function here() {
@@ -474,6 +514,7 @@ function draw() {
   applyLook();
   $('#dot').style.background = S.demo ? 'var(--warn)' : S.fix ? 'var(--good)' : 'var(--muted)';
   const views = { home: homeView, location: locationView, trips: tripsView, places: placesView, settings: settingsView };
+  if (S.moving) { $('#screen').innerHTML = driveView(); return; }
   $('#screen').innerHTML = (views[S.screen] || homeView)();
   if (S.screen === 'trips') drawTripChart();
 }
@@ -726,6 +767,7 @@ function drawMenu() {
 
 // ---------- Taps ----------
 document.addEventListener('click', async (e) => {
+  if (S.moving) return; // nothing to operate while driving
   voice.unlock(); wake.request();
   const b = e.target.closest('[data-act]');
   if (!b) return;
@@ -754,7 +796,7 @@ document.addEventListener('click', async (e) => {
     case 'seed': await demo.seedTrips(); show('Sample trips added'); break;
   }
 });
-$('#edge').addEventListener('click', () => { S.menuOpen = true; drawMenu(); });
+$('#edge').addEventListener('click', () => { if (S.moving) return; S.menuOpen = true; drawMenu(); });
 async function shareGpx(id) {
   const t = trips.find((x) => x.id === id);
   if (!t) return;

@@ -36,6 +36,13 @@ jobs:
           cat tour.log
           if [ $rc -ne 0 ]; then echo "::error title=Tour failed::$(grep -v '^::' tour.log | tail -c 1500 | tr '\n' ' ')"; fi
           exit $rc
+      - name: Update the speedo-web branch (what GitHub Pages serves)
+        if: success() && github.ref == 'refs/heads/speedo-ios'
+        run: |
+          rm -rf /tmp/site && cp -r car /tmp/site && rm -rf /tmp/site/tools && touch /tmp/site/.nojekyll
+          cd /tmp/site && git init -q -b speedo-web && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Speedo car web app from ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" speedo-web
       - name: Tour through the free mirror (raw.githack.com)
         continue-on-error: true
         run: |
