@@ -98,14 +98,20 @@ enum PlaceSearch {
     static func search(_ text: String, near: CLLocationCoordinate2D?, completion: @escaping ([Place]) -> Void) {
         let group = DispatchGroup()
         var apple: [Place] = []
+        var nearby: [Place] = []
         var osm: [Place] = []
         group.enter()
         searchApple(text, near: near) { apple = $0; group.leave() }
+        if near != nil {
+            // Like the Android app: a box of about 60 km around the car first.
+            group.enter()
+            searchPhoton(text, near: near, box: true) { nearby = $0; group.leave() }
+        }
         group.enter()
-        searchPhoton(text, near: near) { osm = $0; group.leave() }
+        searchPhoton(text, near: near, box: false) { osm = $0; group.leave() }
         group.notify(queue: .main) {
             var all: [Place] = []
-            for p in apple + osm where !all.contains(where: { $0.same(p) || ($0.name == p.name && dist($0, p) < 300) }) { all.append(p) }
+            for p in nearby + apple + osm where !all.contains(where: { $0.same(p) || ($0.name == p.name && dist($0, p) < 300) }) { all.append(p) }
             if let c = near {
                 let d = { (p: Place) in SpeedoKit.shared.distanceM(lat1: c.latitude, lon1: c.longitude, lat2: p.lat, lon2: p.lon) }
                 if all.contains(where: { d($0) < 150_000 }) { all.removeAll { d($0) >= 150_000 } }
@@ -119,9 +125,12 @@ enum PlaceSearch {
         SpeedoKit.shared.distanceM(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
     }
 
-    private static func searchPhoton(_ text: String, near: CLLocationCoordinate2D?, completion: @escaping ([Place]) -> Void) {
+    private static func searchPhoton(_ text: String, near: CLLocationCoordinate2D?, box: Bool, completion: @escaping ([Place]) -> Void) {
         var s = "https://photon.komoot.io/api/?limit=10&q=" + (text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
-        if let c = near { s += String(format: "&lat=%.4f&lon=%.4f", c.latitude, c.longitude) }
+        if let c = near {
+            s += String(format: "&lat=%.4f&lon=%.4f", c.latitude, c.longitude)
+            if box { s += String(format: "&bbox=%.4f,%.4f,%.4f,%.4f", c.longitude - 0.3, c.latitude - 0.3, c.longitude + 0.3, c.latitude + 0.3) }
+        }
         guard let url = URL(string: s) else { completion([]); return }
         var req = URLRequest(url: url, timeoutInterval: 10)
         req.setValue("SpeedoiOS/0.1 (personal car display)", forHTTPHeaderField: "User-Agent")
