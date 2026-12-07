@@ -17,7 +17,8 @@ struct SettingsView: View {
             VStack(spacing: 6) {
                 Text("Settings").font(.system(size: 30, weight: .bold)).foregroundStyle(p.text)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.bottom, 4)
-                ForEach(sections, id: \.0) { s in
+                ForEach(sections.indices, id: \.self) { i in
+                    let s = sections[i]
                     Button { section = s.0 } label: {
                         HStack(spacing: 12) {
                             Image(systemName: s.1).frame(width: 26)
@@ -89,11 +90,11 @@ struct SettingsView: View {
             Card {
                 Text("Accent colour").font(.system(size: 18, weight: .semibold))
                 HStack(spacing: 14) {
-                    ForEach(Palette.accents, id: \.key) { a in
-                        let c = Palette.of(accent: a.key, night: app.night).accent
-                        Button { app.accent = a.key } label: {
+                    ForEach(Palette.accents.map { $0.key }, id: \.self) { key in
+                        let c = Palette.of(accent: key, night: app.night).accent
+                        Button { app.accent = key } label: {
                             Circle().fill(c).frame(width: 46, height: 46)
-                                .overlay(Circle().stroke(app.palette.text, lineWidth: app.accent == a.key ? 3 : 0).padding(-4))
+                                .overlay(Circle().stroke(app.palette.text, lineWidth: app.accent == key ? 3 : 0).padding(-4))
                         }.buttonStyle(.plain)
                     }
                 }

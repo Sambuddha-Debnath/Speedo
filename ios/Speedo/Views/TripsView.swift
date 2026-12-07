@@ -67,8 +67,20 @@ struct TripsView: View {
                                 .foregroundStyle(p.accent)
                                 .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                         }
-                        .chartXAxis { AxisMarks { v in AxisGridLine().foregroundStyle(p.line); AxisValueLabel { if let m = v.as(Double.self) { Text("\(Int(m)) min") } }.foregroundStyle(p.muted) } }
-                        .chartYAxis { AxisMarks(position: .leading) { v in AxisGridLine().foregroundStyle(p.line); AxisValueLabel { if let k = v.as(Double.self) { Text("\(Int(k))") } }.foregroundStyle(p.muted) } }
+                        .chartXAxisLabel("minutes")
+                        .chartYAxisLabel("km/h")
+                        .chartXAxis {
+                            AxisMarks { _ in
+                                AxisGridLine().foregroundStyle(p.line)
+                                AxisValueLabel().foregroundStyle(p.muted)
+                            }
+                        }
+                        .chartYAxis {
+                            AxisMarks(position: .leading) { _ in
+                                AxisGridLine().foregroundStyle(p.line)
+                                AxisValueLabel().foregroundStyle(p.muted)
+                            }
+                        }
                     } else {
                         Spacer()
                         Text("Pick a drive to see its speed.").font(.system(size: 16)).foregroundStyle(p.muted).frame(maxWidth: .infinity)

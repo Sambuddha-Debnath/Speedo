@@ -84,7 +84,7 @@ final class AppState: ObservableObject {
     @Published var locationDenied = false
 
     // Saved
-    @Published var places = SavedPlaces()
+    @Published var places = PlaceList()
     @Published var trips: [TripRecord] = []
     @Published var recording = false
 
@@ -113,6 +113,7 @@ final class AppState: ObservableObject {
     private var noticeTask: DispatchWorkItem?
 
     init() {
+        let d = UserDefaults.standard
         d.register(defaults: [
             "voiceOn": true, "voiceAccent": "en-IN", "theme": "auto", "accent": "blue",
             "keepScreenOn": true, "autoRecord": true, "speedAlerts": true,
@@ -124,7 +125,7 @@ final class AppState: ObservableObject {
         keepScreenOn = d.bool(forKey: "keepScreenOn")
         autoRecord = d.bool(forKey: "autoRecord")
         speedAlerts = d.bool(forKey: "speedAlerts")
-        places = SavedPlaces.load()
+        places = PlaceList.load()
         syncPlaceBook()
     }
 
@@ -205,7 +206,7 @@ final class AppState: ObservableObject {
         for f in places.favourites { placeBook.addFavourite(lat: f.lat, lon: f.lon, name: f.name) }
     }
 
-    func updatePlaces(_ change: (inout SavedPlaces) -> Void) {
+    func updatePlaces(_ change: (inout PlaceList) -> Void) {
         change(&places)
         places.save()
         syncPlaceBook()
@@ -246,15 +247,15 @@ final class AppState: ObservableObject {
 }
 
 /// Home, Work, favourites and recent places, kept in UserDefaults.
-struct SavedPlaces: Codable {
+struct PlaceList: Codable {
     var home: Place?
     var work: Place?
     var favourites: [Place] = []
     var recents: [Place] = []
 
-    static func load() -> SavedPlaces {
+    static func load() -> PlaceList {
         guard let data = UserDefaults.standard.data(forKey: "places"),
-              let p = try? JSONDecoder().decode(SavedPlaces.self, from: data) else { return SavedPlaces() }
+              let p = try? JSONDecoder().decode(PlaceList.self, from: data) else { return PlaceList() }
         return p
     }
 

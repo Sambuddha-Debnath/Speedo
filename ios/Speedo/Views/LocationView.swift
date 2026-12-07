@@ -140,8 +140,17 @@ struct LocationView: View {
                         .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round))
                 }
                 .chartYScale(domain: lo...hi)
-                .chartXAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(p.muted) } }
-                .chartYAxis { AxisMarks(position: .trailing) { _ in AxisGridLine().foregroundStyle(p.line); AxisValueLabel().foregroundStyle(p.muted) } }
+                .chartXAxis {
+                    AxisMarks { _ in
+                        AxisValueLabel().foregroundStyle(p.muted)
+                    }
+                }
+                .chartYAxis {
+                    AxisMarks(position: .trailing) { _ in
+                        AxisGridLine().foregroundStyle(p.line)
+                        AxisValueLabel().foregroundStyle(p.muted)
+                    }
+                }
             }
         }
         .padding(16)

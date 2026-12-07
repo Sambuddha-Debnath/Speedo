@@ -12,7 +12,7 @@ final class DemoDrive {
     private var simTime = Date()
     private var ticks = 0
 
-    private let start = (lat: 12.97560, lon: 77.60600)
+    private let origin = (lat: 12.97560, lon: 77.60600)
     private let end = Place(name: "Lalbagh Botanical Garden", subtitle: "Bengaluru", lat: 12.95070, lon: 77.58480)
 
     init(app: AppState) { self.app = app }
@@ -26,7 +26,7 @@ final class DemoDrive {
         along = 0
         speed = 0
         ticks = 0
-        inject(lat: start.lat, lon: start.lon, kmh: 0, bearing: 200)
+        inject(lat: origin.lat, lon: origin.lon, kmh: 0, bearing: 200)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self = self else { return }
             self.app?.navigator.start(self.end)
@@ -49,7 +49,7 @@ final class DemoDrive {
         ticks += 1
         simTime = simTime.addingTimeInterval(1)
         guard let nav = app.nav, let path = nav.option?.coords, path.count >= 2 else {
-            inject(lat: start.lat, lon: start.lon, kmh: 0, bearing: 200)
+            inject(lat: origin.lat, lon: origin.lon, kmh: 0, bearing: 200)
             return
         }
         // Speed profile: up to ~45 km/h, slower near turns, one hard stop for the brake count.
