@@ -116,6 +116,24 @@ function applyLook() {
 
 // ---------- GPS ----------
 let watchId = null;
+// GPS speed as the phone reports it, with two fixes: when Safari gives no speed, work it out from
+// the distance moved; and drop one-off jumps no car can make (over ~25 km/h in a second).
+let lastRaw = null;
+function gpsSpeed(c, t) {
+  let v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
+  const prev = lastRaw;
+  if (v == null && prev && (c.accuracy ?? 99) <= 25) {
+    const dt = (t - prev.t) / 1000;
+    if (dt >= 0.8 && dt <= 5) v = Kit.distanceM(prev.lat, prev.lon, c.latitude, c.longitude) / dt * 3.6;
+  }
+  if (v != null && prev?.v != null) {
+    const dt = Math.max(0.5, (t - prev.t) / 1000);
+    if (Math.abs(v - prev.v) / dt > 25 && !prev.held) { lastRaw = { ...prev, t, lat: c.latitude, lon: c.longitude, held: true }; return prev.v; }
+  }
+  if (v != null && v < 1) v = 0; // parked: no creeping 1 km/h
+  lastRaw = { t, lat: c.latitude, lon: c.longitude, v };
+  return v;
+}
 function startGps() {
   if (!('geolocation' in navigator) || watchId != null) return;
   watchId = navigator.geolocation.watchPosition((p) => {
@@ -123,7 +141,7 @@ function startGps() {
     const c = p.coords;
     onFix({
       lat: c.latitude, lon: c.longitude,
-      speedKmh: c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null,
+      speedKmh: gpsSpeed(c, p.timestamp || Date.now()),
       course: c.heading != null && c.heading >= 0 && !Number.isNaN(c.heading) ? c.heading : null,
       altitude: c.altitude ?? null, accuracy: c.accuracy ?? null, time: p.timestamp || Date.now(),
     });
@@ -139,7 +157,7 @@ function onFix(f) {
   nav.onFix(f);
   tripRec.onFix(f);
   driving.onFix(f);
-  motion.onFix(f);
+  motion.onFix(f, f.speedKmh);
   tilt.onFix(f, known(S.car.gradePct));
   S.over = speedAlert.check(speedKmh(), S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, settings);
   if (!S.demo && f.time - (S.loggedAt || 0) > 30000) { S.loggedAt = f.time; log.add('fix', { lat: f.lat, lon: f.lon, v: Math.round(f.speedKmh ?? 0), acc: Math.round(f.accuracy ?? 0) }); }
@@ -204,7 +222,8 @@ function gMeter(big = true) {
   return `<div style="text-align:center"><div class="label">${word}</div><div class="big" style="font-size:${fs};color:${a < -3 ? 'var(--bad)' : 'var(--text)'}">${(a > -0.05 ? '+' : '−') + Math.abs(a).toFixed(1)}<span class="unit">m/s²</span></div>
     <div class="muted" style="font-size:${big ? 20 : 14}px">Peak speed-up ${motion.peakAccel.toFixed(1)} · peak brake ${motion.peakBrake.toFixed(1)}</div></div>`;
 }
-const speedKmh = () => known(S.car?.speedKmh) ?? S.fix?.speedKmh ?? 0;
+// Shown speed: the latest GPS speed, carried forward by the motion sensor between fixes.
+const speedKmh = () => motion.liveKmh() ?? known(S.car?.speedKmh) ?? S.fix?.speedKmh ?? 0;
 function here() {
   if (S.fix) return { lat: S.fix.lat, lon: S.fix.lon };
   return store.get('lastFix', null) || { lat: 12.9716, lon: 77.5946 };
@@ -601,7 +620,7 @@ function homeView() {
   right += n
     ? `<div class="row">${tile('Top', (c?.maxKmh ?? 0).toFixed(0), 'km/h')}${tile('Hard brakes', c?.harshBraking ?? 0, '')}</div>`
     : `<div class="row">${shortcut('home', 'Home', places.home, 'setHome')}${shortcut('work', 'Work', places.work, 'setWork')}${places.favourites[0] ? shortcut('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : ''}</div>`;
-  return `<div class="col grow">${left}</div><div class="col" style="width:min(350px,42%)">${right}</div>`;
+  return `<div class="col grow home-left">${left}</div><div class="col home-right" style="width:min(350px,42%)">${right}</div>`;
 }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
@@ -630,7 +649,7 @@ function locationView() {
         ${alt != null && S.startAlt != null ? `<div style="font-size:15px;margin:4px 0 6px">${(alt - S.startAlt >= 0 ? '+' : '') + Math.round(alt - S.startAlt)} m since you set off</div>` : ''}${gradeHtml}</div></div>
     </div>
     <div class="grow" style="display:flex;align-items:center;justify-content:center">${S.nav?.state ? `<div style="width:min(560px,100%)">${turnCard(false)}</div>` : ''}</div>
-    <div class="row" style="align-items:stretch">
+    <div class="row loc-bottom" style="align-items:stretch">
       <div class="glass" style="width:clamp(180px,26%,250px);flex:none">${S.weather ? `<div class="row" style="align-items:baseline"><span class="big" style="font-size:34px">${Math.round(S.weather.tempC)}°</span><b style="font-size:19px">${esc(S.weather.label)}</b></div>${S.weather.wet ? '<div style="color:var(--warn);font-weight:600;font-size:15px">Wet roads: leave more room</div>' : ''}` : '<b class="muted" style="font-size:19px">Weather</b>'}
         ${sun ? `<div class="muted" style="font-size:15px;margin-top:4px">${sun}</div>` : ''}${S.road?.roadName ? `<div class="ellip" style="font-weight:600;margin-top:4px">${esc(S.road.roadName)}</div>` : ''}</div>
       <button class="glass" style="width:clamp(200px,30%,260px);flex:none;text-align:center" data-act="tiltTap"><div data-tilt="normal">${tiltCars(tilt.read())}</div></button>
@@ -698,7 +717,7 @@ function tripsView() {
     <div class="row" style="padding:0 6px"><span class="muted ellip grow" style="font-size:15px">${esc(cur.headline)}${cur.control >= 0 ? ` · smoothness ${cur.control}` : ''}</span>
       <button style="color:var(--accent);font-weight:600" data-act="gpx" data-id="${cur.id}">${icon('share', 18)} GPX</button></div>`;
   }
-  return `<div class="col" style="width:min(370px,45%)">${left}</div><div class="col grow">${right}</div>`;
+  return `<div class="col trips-left" style="width:min(370px,45%)">${left}</div><div class="col grow">${right}</div>`;
 }
 /** Bars for the distance windows: score per window, coloured by band. */
 function bars(ws) {
@@ -800,7 +819,7 @@ function settingsView() {
     <div class="card set"><div class="row" style="flex-wrap:wrap"><button class="primary" data-act="ghLog">Send the app log</button><button class="secondary" data-act="ghTrip">Send the selected drive</button><button class="secondary" data-act="saveLog">Save the log as a file</button><button class="secondary danger" data-act="clearLog">Clear the log</button></div><p>${log.items.length} log lines</p></div>`;
   else body = `<div class="card set"><h3>Speedo Car for iPhone (web) 0.2</h3><p>Same engine as the Android head unit and the iOS app: routing guidance, car logic, driver score and trip insights are the shared Kotlin core, compiled to JavaScript. Routes by OSRM and places by Photon on OpenStreetMap; speed limits from OpenStreetMap; weather from Open-Meteo. Tilt, events and distance windows come from the earlier Speedo web app. GPL-3.0-or-later.</p></div>
     <div class="card set"><h3>Good to know</h3><p>No map and no music controls, by design. While you drive there is nothing to tap; menus come back after 15 seconds stopped. As a web app, Speedo only tracks while it's open on screen. Add it to the Home Screen (Share → Add to Home Screen) so it opens full screen like an app.</p></div>`;
-  return `<div class="col" style="width:min(230px,30%)"><div class="title">Settings</div><div class="list" style="gap:6px">${SECTIONS.map((x) => `<button class="navbtn${x === s ? ' on' : ''}" data-act="section" data-s="${x}">${x}</button>`).join('')}</div></div>
+  return `<div class="col set-nav" style="width:min(230px,30%)"><div class="title">Settings</div><div class="list" style="gap:6px">${SECTIONS.map((x) => `<button class="navbtn${x === s ? ' on' : ''}" data-act="section" data-s="${x}">${x}</button>`).join('')}</div></div>
     <div class="col grow list" style="gap:12px">${body}</div>`;
 }
 
@@ -814,7 +833,7 @@ function openSearch(q = '', purpose = 'go') {
   el.innerHTML = `<div class="bar"><button class="back" data-act="closeSearch" aria-label="Back">‹</button>
     <form class="field" id="sform">${icon('search', 20)}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${title}" value="${esc(q)}"></form></div>
     <div id="lock" style="color:var(--warn)" hidden>Typing is locked while driving. Pick a saved place.</div>
-    <div class="cols"><div class="list" id="results"></div><div class="list" style="width:min(320px,40%);flex:none" id="saved"></div></div>`;
+    <div class="cols"><div class="list" id="results"></div><div class="list saved-col" style="width:min(320px,40%);flex:none" id="saved"></div></div>`;
   el.hidden = false;
   const saved = [];
   if (places.home) saved.push(['home', { ...places.home, name: 'Home', sub: places.home.sub || places.home.name }]);
@@ -994,7 +1013,7 @@ function boot() {
   if (p('settings')) S.settingsSection = p('settings');
   tilt.init();
   setInterval(() => {
-    if (S.moving && settings.idlePanel === 'g' && !S.nav) { render(); return; }
+    if (S.moving) { render(); return; } // the drive screen has nothing to tap, so redraw freely
     document.querySelectorAll('[data-tilt]').forEach((el) => { el.innerHTML = tiltCars(tilt.read(), el.dataset.tilt); });
   }, 250);
   render();

@@ -77,22 +77,88 @@ export const speedAlert = {
   },
 };
 
-// ---------- Live acceleration and braking from GPS speed ----------
+// ---------- Live speed, acceleration and braking ----------
+// GPS gives speed about once a second. The phone's accelerometer (60 times a second) fills the gaps:
+// Speedo learns which way the car's "forward" points in the phone's frame by matching the sensor
+// against GPS speed changes, then reads speeding up / braking straight from the sensor and nudges
+// the shown speed between fixes. Until it has learned (a few speed changes), it falls back to GPS.
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const motion = {
-  a: 0, peakAccel: 0, peakBrake: 0, prev: null,
-  onFix(f) {
-    const v = (f.speedKmh ?? NaN) / 3.6;
-    if (!Number.isFinite(v)) return;
-    const p = this.prev;
-    this.prev = { t: f.time, v };
+  a: 0, aGps: 0, peakAccel: 0, peakBrake: 0, source: 'gps',
+  fix: null,            // last accepted GPS speed sample { t, v (km/h) }
+  win: [0, 0, 0], winN: 0, lp: [0, 0, 0], lastEv: 0, sensorAt: 0,
+  learn: [0, 0, 0], learnN: 0, F: null, agree: 0, listening: false,
+  /** Start the accelerometer. On iPhone the Motion & Orientation permission asked for tilt covers this too. */
+  listen() {
+    if (this.listening || !window.DeviceMotionEvent) return;
+    window.addEventListener('devicemotion', (e) => this.onMotion(e));
+    this.listening = true;
+  },
+  /** Horizontal part of the phone's acceleration (gravity removed), in the phone's own axes. */
+  horizontal(acc) {
+    const u = tilt.su;
+    if (!u) return null;
+    const n = Math.hypot(u[0], u[1], u[2]) || 1, un = [u[0] / n, u[1] / n, u[2] / n];
+    const k = dot(acc, un);
+    return [acc[0] - k * un[0], acc[1] - k * un[1], acc[2] - k * un[2]];
+  },
+  onMotion(e) {
+    const a = e.acceleration;
+    if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z)) return;
+    const h = this.horizontal([a.x, a.y, a.z]);
+    if (!h) return;
+    const now = performance.now(), dt = this.lastEv ? Math.min(0.1, (now - this.lastEv) / 1000) : 0.016;
+    this.lastEv = now; this.sensorAt = Date.now();
+    const k = 1 - Math.exp(-dt / 0.25); // ~0.25 s smoothing: quick, but not jittery
+    for (let i = 0; i < 3; i++) { this.lp[i] += k * (h[i] - this.lp[i]); this.win[i] += h[i]; }
+    this.winN++;
+    if (this.F && this.agree >= 0) {
+      this.a = dot(this.lp, this.F);
+      this.source = 'sensor';
+      this.peaks();
+    }
+  },
+  peaks() {
+    if (Math.abs(this.a) > 9) return;
+    if (this.a > this.peakAccel) this.peakAccel = this.a;
+    if (-this.a > this.peakBrake) this.peakBrake = -this.a;
+  },
+  /** Each GPS fix: GPS acceleration, and teach the sensor which way is forward. */
+  onFix(f, rawKmh) {
+    if (rawKmh == null || !Number.isFinite(rawKmh)) return;
+    const p = this.fix;
+    this.fix = { t: f.time, v: rawKmh };
+    const mean = this.winN ? this.win.map((x) => x / this.winN) : null;
+    this.win = [0, 0, 0]; this.winN = 0;
     if (!p) return;
     const dt = (f.time - p.t) / 1000;
     if (dt <= 0.2 || dt > 3) return;
-    const raw = (v - p.v) / dt;
-    if (Math.abs(raw) > 12) return; // GPS glitch
-    this.a += 0.5 * (raw - this.a);
-    if (this.a > this.peakAccel) this.peakAccel = this.a;
-    if (-this.a > this.peakBrake) this.peakBrake = -this.a;
+    const g = ((rawKmh - p.v) / 3.6) / dt;
+    if (Math.abs(g) > 10) return; // GPS glitch
+    this.aGps += 0.6 * (g - this.aGps);
+    if (mean && Math.abs(g) >= 0.5 && rawKmh > 5 && (f.course == null || this.turnOk(f))) {
+      // Sensor pointing the same way as the GPS speed change = the car's forward axis.
+      for (let i = 0; i < 3; i++) this.learn[i] += mean[i] * Math.sign(g) * Math.min(Math.abs(g), 3);
+      this.learnN++;
+      const n = Math.hypot(...this.learn);
+      if (this.learnN >= 6 && n > 0) {
+        const F = this.learn.map((x) => x / n);
+        const s = dot(mean, F);
+        this.agree = Math.max(-3, Math.min(10, this.agree + (Math.sign(s) === Math.sign(g) ? 1 : -1)));
+        this.F = F;
+        if (this.agree < 0) { this.learn = [0, 0, 0]; this.learnN = 0; this.F = null; this.agree = 0; } // phone moved: learn again
+      }
+    }
+    if (!this.F || this.agree < 0 || Date.now() - this.sensorAt > 1500) { this.a = this.aGps; this.source = 'gps'; this.peaks(); }
+  },
+  turnOk(f) { const prev = this.lastCourse; this.lastCourse = f.course; return prev == null || Math.abs(((f.course - prev + 540) % 360) - 180) < 8; },
+  /** Speed to show: the last GPS speed, carried forward by the sensor for up to 1.5 s. */
+  liveKmh(now = Date.now()) {
+    if (!this.fix) return null;
+    const age = (now - this.fix.t) / 1000;
+    let v = this.fix.v;
+    if (this.source === 'sensor' && age > 0 && age < 1.5) v += this.a * 3.6 * age;
+    return Math.max(0, v);
   },
   reset() { this.peakAccel = 0; this.peakBrake = 0; },
 };
@@ -121,6 +187,7 @@ export const tilt = {
   },
   listen() {
     if (!this.listening) { window.addEventListener('deviceorientation', (e) => this.onOri(e)); this.listening = true; }
+    motion.listen();
     if (this.state !== 'ok' && this.state !== 'cal') { this.state = 'wait'; this.t0 = Date.now(); }
   },
   /** Call from a tap: iPhone asks for Motion & Orientation access once. */
