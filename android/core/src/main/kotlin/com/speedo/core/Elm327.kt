@@ -29,7 +29,7 @@ object Elm327 {
 
     val LIVE = listOf(SPEED, RPM, THROTTLE, LOAD, COOLANT, INTAKE, MAP, MAF, FUEL, MODULE_V, AMBIENT, RUNTIME)
 
-    fun request(pid: Pid) = "01%02X".format(pid.code)
+    fun request(pid: Pid) = "01" + Text.hex(pid.code)
 
     /** Normalises a raw reply: drops the prompt, echo noise and "SEARCHING...", one entry per line. */
     fun lines(raw: String): List<String> = raw.replace(">", "")
@@ -128,7 +128,7 @@ object Elm327 {
                 val a = bytes[i]; val b = bytes[i + 1]
                 if (a != 0 || b != 0) {
                     val letter = "PCBU"[a shr 6]
-                    out += "%c%d%X%02X".format(letter, (a shr 4) and 3, a and 0xF, b)
+                    out += "$letter${(a shr 4) and 3}${Text.hex(a and 0xF, 1)}${Text.hex(b)}"
                 }
                 i += 2
             }
@@ -171,15 +171,15 @@ data class ObdReadings(
 
     /** One short line for the log. */
     fun summary(): String = listOfNotNull(
-        speedKmh?.let { "speed=%.0f".format(it) },
-        rpm?.let { "rpm=%.0f".format(it) },
-        coolantC?.let { "coolant=%.0fC".format(it) },
-        loadPct?.let { "load=%.0f%%".format(it) },
-        throttlePct?.let { "throttle=%.0f%%".format(it) },
-        intakeC?.let { "intake=%.0fC".format(it) },
-        mapKpa?.let { "map=%.0fkPa".format(it) },
-        mafGs?.let { "maf=%.1fg/s".format(it) },
-        fuelPct?.let { "fuel=%.0f%%".format(it) },
-        batteryV?.let { "battery=%.1fV".format(it) },
+        speedKmh?.let { "speed=${Text.fixed(it, 0)}" },
+        rpm?.let { "rpm=${Text.fixed(it, 0)}" },
+        coolantC?.let { "coolant=${Text.fixed(it, 0)}C" },
+        loadPct?.let { "load=${Text.fixed(it, 0)}%" },
+        throttlePct?.let { "throttle=${Text.fixed(it, 0)}%" },
+        intakeC?.let { "intake=${Text.fixed(it, 0)}C" },
+        mapKpa?.let { "map=${Text.fixed(it, 0)}kPa" },
+        mafGs?.let { "maf=${Text.fixed(it, 1)}g/s" },
+        fuelPct?.let { "fuel=${Text.fixed(it, 0)}%" },
+        batteryV?.let { "battery=${Text.fixed(it, 1)}V" },
     ).joinToString(" ")
 }

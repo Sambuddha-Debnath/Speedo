@@ -12,6 +12,8 @@ kotlin {
     jvm()
     // The web app (web/, for iPhone Safari) uses the same engine compiled to JavaScript:
     // gradle -p ios/shared jsProductionLibraryCompileSync -> build/js/packages/speedo-shared/kotlin.
+    // The web app on branch speedo-ai-v10 uses this JS build: run jsProductionLibraryCompileSync, copy
+    // build/js/packages/speedo-shared/kotlin/*.mjs into its engine/ folder as .js (and fix the imports).
     js {
         nodejs()
         binaries.library()

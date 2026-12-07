@@ -5,7 +5,7 @@ name: Speedo iOS
 # Simulator tour that screenshots every screen. Results go to the prerelease speedo-ios-latest.
 on:
   push:
-    branches: [speedo-ios]
+    branches: [speedo-apk]
     paths:
       - "ios/**"
       - "android/core/**"
@@ -102,7 +102,7 @@ jobs:
           echo "::error title=Speedo iOS build failed::${msg}"
 
       - name: Publish
-        if: success() && github.ref == 'refs/heads/speedo-ios'
+        if: success() && github.ref == 'refs/heads/speedo-apk'
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: ios/out

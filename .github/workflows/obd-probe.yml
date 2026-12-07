@@ -4,7 +4,7 @@ name: OBD probe APK
 # and publishes it to the prerelease obd-probe-latest.
 on:
   push:
-    branches: [claude/project-thread-p64aju, speedo-apk]
+    branches: [speedo-apk]
     paths:
       - "android/obdprobe/**"
       - "android/core/**"

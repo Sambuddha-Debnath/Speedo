@@ -23,6 +23,9 @@ internal object Text {
     }
 
     /** Math.round for doubles: the nearest whole number, halves rounded up. */
+    /** Upper-case hex, zero-padded to [width] digits (like %02X). */
+    fun hex(v: Int, width: Int = 2): String = v.toString(16).uppercase().padStart(width, '0')
+
     fun round(v: Double): Long = floor(v + 0.5).toLong()
 
     fun toRadians(deg: Double): Double = deg * kotlin.math.PI / 180.0
