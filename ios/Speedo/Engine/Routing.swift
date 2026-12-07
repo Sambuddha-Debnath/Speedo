@@ -92,9 +92,57 @@ enum RouteClient {
     }
 }
 
-/// Place search with Apple Maps (MKLocalSearch), near the car first.
+/// Place search: Apple Maps (MKLocalSearch) and Photon (OpenStreetMap, what the Android app uses)
+/// together, anchored to the car: far-away matches drop out when there are near ones.
 enum PlaceSearch {
     static func search(_ text: String, near: CLLocationCoordinate2D?, completion: @escaping ([Place]) -> Void) {
+        let group = DispatchGroup()
+        var apple: [Place] = []
+        var osm: [Place] = []
+        group.enter()
+        searchApple(text, near: near) { apple = $0; group.leave() }
+        group.enter()
+        searchPhoton(text, near: near) { osm = $0; group.leave() }
+        group.notify(queue: .main) {
+            var all: [Place] = []
+            for p in apple + osm where !all.contains(where: { $0.same(p) || ($0.name == p.name && dist($0, p) < 300) }) { all.append(p) }
+            if let c = near {
+                let d = { (p: Place) in SpeedoKit.shared.distanceM(lat1: c.latitude, lon1: c.longitude, lat2: p.lat, lon2: p.lon) }
+                if all.contains(where: { d($0) < 150_000 }) { all.removeAll { d($0) >= 150_000 } }
+                all.sort { d($0) < d($1) }
+            }
+            completion(Array(all.prefix(14)))
+        }
+    }
+
+    private static func dist(_ a: Place, _ b: Place) -> Double {
+        SpeedoKit.shared.distanceM(lat1: a.lat, lon1: a.lon, lat2: b.lat, lon2: b.lon)
+    }
+
+    private static func searchPhoton(_ text: String, near: CLLocationCoordinate2D?, completion: @escaping ([Place]) -> Void) {
+        var s = "https://photon.komoot.io/api/?limit=10&q=" + (text.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        if let c = near { s += String(format: "&lat=%.4f&lon=%.4f", c.latitude, c.longitude) }
+        guard let url = URL(string: s) else { completion([]); return }
+        var req = URLRequest(url: url, timeoutInterval: 10)
+        req.setValue("SpeedoiOS/0.1 (personal car display)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            var out: [Place] = []
+            if let data = data, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let features = json["features"] as? [[String: Any]] {
+                for f in features {
+                    guard let g = f["geometry"] as? [String: Any], let c = g["coordinates"] as? [Double], c.count >= 2,
+                          let props = f["properties"] as? [String: Any] else { continue }
+                    let name = (props["name"] as? String) ?? (props["street"] as? String) ?? ""
+                    if name.isEmpty { continue }
+                    let sub = ["street", "district", "city", "state"].compactMap { props[$0] as? String }.filter { $0 != name }.joined(separator: ", ")
+                    out.append(Place(name: name, subtitle: sub, lat: c[1], lon: c[0]))
+                }
+            }
+            DispatchQueue.main.async { completion(out) }
+        }.resume()
+    }
+
+    private static func searchApple(_ text: String, near: CLLocationCoordinate2D?, completion: @escaping ([Place]) -> Void) {
         let req = MKLocalSearch.Request()
         req.naturalLanguageQuery = text
         req.resultTypes = [.pointOfInterest, .address]
@@ -103,14 +151,10 @@ enum PlaceSearch {
         }
         MKLocalSearch(request: req).start { resp, _ in
             let items = resp?.mapItems ?? []
-            var out: [Place] = items.prefix(12).map { item in
+            let out: [Place] = items.prefix(12).map { item in
                 let p = item.placemark
                 let sub = [p.thoroughfare, p.subLocality, p.locality].compactMap { $0 }.joined(separator: ", ")
                 return Place(name: item.name ?? sub, subtitle: sub, lat: p.coordinate.latitude, lon: p.coordinate.longitude)
-            }
-            if let c = near {
-                let here = CLLocation(latitude: c.latitude, longitude: c.longitude)
-                out.sort { here.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon)) < here.distance(from: CLLocation(latitude: $1.lat, longitude: $1.lon)) }
             }
             DispatchQueue.main.async { completion(out) }
         }

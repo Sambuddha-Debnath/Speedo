@@ -11,7 +11,7 @@ struct HomeView: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(Units.clock(app.now)).font(.system(size: 34, weight: .bold)).foregroundStyle(p.text)
+                    Text(Units.clock(app.now)).font(.system(size: 34, weight: .bold)).foregroundStyle(p.text).fixedSize()
                     Text(Units.day(app.now)).font(.system(size: 18)).foregroundStyle(p.muted).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer()
                     if app.demo {

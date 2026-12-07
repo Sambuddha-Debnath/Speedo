@@ -148,7 +148,7 @@ struct LocationView: View {
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .trailing) { _ in
+                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
                         AxisGridLine().foregroundStyle(p.line)
                         AxisValueLabel().foregroundStyle(p.muted)
                     }
