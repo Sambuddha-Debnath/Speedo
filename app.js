@@ -150,7 +150,7 @@ function startGps() {
 
 function onFix(f) {
   S.fix = f;
-  S.now = new Date(f.time);
+  S.now = new Date(); // the phone's clock (some GPS timestamps are off)
   if (!S.demo) store.set('lastFix', { lat: f.lat, lon: f.lon });
   S.car = car.feed(f.time, f.lat, f.lon, f.speedKmh ?? NaN, f.course ?? NaN, f.altitude ?? NaN, f.accuracy ?? NaN);
   roads.onFix(f);

@@ -203,8 +203,10 @@ a.gobtn { display: inline-flex; align-items: center; }
   #search .saved-col { width: auto !important; }
   /* Drive screen: speed on top, the turn below, both huge */
   .drive { flex-direction: column; }
-  .dv-speed { flex: 0 0 46%; }
-  .dv-v { font-size: clamp(130px, 24vh, 220px); }
+  .dv-speed { flex: 0 0 40%; }
+  .dv-turn { min-height: 0; }
+  .tilt .tv { font-size: clamp(18px, 2.6vh, 24px); }
+  .dv-v { font-size: clamp(120px, 21vh, 200px); }
   .dv-dist { font-size: clamp(60px, 10vh, 96px); }
   .dial { width: min(100%, 34vh); }
 }
