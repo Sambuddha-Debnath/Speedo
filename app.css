@@ -344,3 +344,50 @@ button.stile { text-align: left; color: inherit; font: inherit; }
 .parked .ptile .pt-n { font-size: 19px; min-width: 0; flex: 1 1 auto; }
 .parked .ptile .pt-d { font-size: 14px; white-space: nowrap; margin-left: auto; }
 @media (orientation: portrait) { .parked .ptile { min-height: 58px; } }
+
+/* ---------- Page 1: dashboard in the old Speedo layout (no map) ---------- */
+.dash { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; position: relative; padding: 2px 6px 14px; }
+.dgrid { flex: 1; min-height: 0; display: grid; gap: 10px; grid-template-columns: 1.35fr 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+.dg-g { grid-column: 1; grid-row: 1 / 3; min-height: 0; display: flex; }
+.dg-rec { grid-column: 1; grid-row: 3; display: flex; }
+.dgrid > .tile { min-height: 0; }
+.dash .tile { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px; display: flex; flex-direction: column; justify-content: center; min-width: 0; overflow: hidden; text-align: left; color: inherit; }
+.dash .tile .big { font-size: clamp(22px, 8vh, 34px); margin-top: 2px; }
+.dash .tile .big.good { color: var(--good); } .dash .tile .big.bad { color: var(--bad); }
+.dash .tile .sub { font-size: 12px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.gcard { flex: 1; align-items: center; padding: 4px !important; }
+.gs { width: 100%; height: 100%; max-height: 100%; }
+.g-trk { stroke: var(--panel2); }
+.g-rz { stroke: var(--bad); opacity: .55; }
+.g-val { stroke: var(--text); }
+.gcard.over .g-val { stroke: var(--bad); }
+.g-v { font-size: 66px; font-weight: 800; fill: var(--text); font-variant-numeric: tabular-nums; }
+.gcard.over .g-v { fill: var(--bad); }
+.g-u { font-size: 13px; font-weight: 600; fill: var(--muted); }
+.g-n { font-size: 10px; fill: var(--muted); }
+.g-sign { position: absolute; top: 8px; right: 8px; }
+.g-sign .limit { width: clamp(40px, 12vh, 54px); height: clamp(40px, 12vh, 54px); border-width: clamp(5px, 1.5vh, 7px); font-size: clamp(16px, 5vh, 21px); }
+.g-sign.dim { opacity: .3; }
+.g-warn { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); background: var(--bad); color: #fff; border-radius: 10px; padding: 3px 10px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+.gx.hot { border-color: var(--bad); }
+.gbar { height: 8px; border-radius: 4px; background: var(--panel2); margin-top: 6px; overflow: hidden; }
+.gbar i { display: block; height: 100%; border-radius: 4px; }
+.gbar.a i { background: var(--good); } .gbar.b i { background: var(--bad); }
+.tiltT { padding-top: 6px !important; }
+.tiltT .tilt { gap: 2px; }
+.tiltT .tv { font-size: clamp(14px, 4.4vh, 18px); }
+.tiltT .tl { font-size: 10px; } .tiltT .tnote { display: none; }
+.recbtn { flex: 1; border-radius: 16px; background: var(--text); color: var(--bg); font-size: clamp(20px, 7vh, 28px); font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 10px; border: 1px solid var(--text); }
+.recbtn.on { background: var(--panel); color: var(--text); border-color: var(--bad); }
+.recbtn.on i { width: 14px; height: 14px; border-radius: 50%; background: var(--bad); animation: recblink 1s infinite alternate; }
+.recbtn.locked { font-size: 15px; font-weight: 700; color: var(--muted); }
+@keyframes recblink { from { opacity: 1; } to { opacity: .3; } }
+.dmsg { font-size: 12px; color: var(--muted); text-align: center; flex: none; }
+.dash .dots { bottom: 0; }
+.dash .today { padding-bottom: 10px; }
+@media (orientation: portrait) {
+  .dash { min-height: 100%; }
+  .dgrid { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(220px, 34vh) repeat(3, minmax(96px, auto)) 70px; }
+  .dg-g { grid-column: 1 / -1; grid-row: 1; }
+  .dg-rec { grid-column: 1 / -1; grid-row: 5; }
+}

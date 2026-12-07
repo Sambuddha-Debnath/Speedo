@@ -3,7 +3,7 @@
 // Test hooks (URL): ?screen=home|location|trips|places|settings &demo=drive|trips &theme=day|night
 // &search=text &settings=Voice|Display|Trips|Alerts|Demo|About &nostart=1
 import * as Engine from './engine/speedo-shared.js';
-import { aiGrade, log, chime, speedAlert, alertLine, motion, tilt, tiltCars, dial, readClassic, tripEvents, scoreWindows, saveFile, tripsCsv, sendToGitHub } from './more.js';
+import { aiGrade, makeSpeedFilter, log, chime, speedAlert, alertLine, motion, tilt, tiltCars, dial, readClassic, tripEvents, scoreWindows, saveFile, tripsCsv, sendToGitHub } from './more.js';
 
 const { WebCar, WebRouteBuilder, WebPlaces, WebTrip, WebRoads } = Engine;
 const Kit = Engine.Kit.getInstance ? Engine.Kit.getInstance() : Engine.Kit;
@@ -118,24 +118,7 @@ function applyLook() {
 
 // ---------- GPS ----------
 let watchId = null;
-// GPS speed as the phone reports it, with two fixes: when Safari gives no speed, work it out from
-// the distance moved; and drop one-off jumps no car can make (over ~25 km/h in a second).
-let lastRaw = null;
-function gpsSpeed(c, t) {
-  let v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
-  const prev = lastRaw;
-  if (v == null && prev && (c.accuracy ?? 99) <= 25) {
-    const dt = (t - prev.t) / 1000;
-    if (dt >= 0.8 && dt <= 5) v = Kit.distanceM(prev.lat, prev.lon, c.latitude, c.longitude) / dt * 3.6;
-  }
-  if (v != null && prev?.v != null) {
-    const dt = Math.max(0.5, (t - prev.t) / 1000);
-    if (Math.abs(v - prev.v) / dt > 25 && !prev.held) { lastRaw = { ...prev, t, lat: c.latitude, lon: c.longitude, held: true }; return prev.v; }
-  }
-  if (v != null && v < 1) v = 0; // parked: no creeping 1 km/h
-  lastRaw = { t, lat: c.latitude, lon: c.longitude, v };
-  return v;
-}
+const gpsSpeed = makeSpeedFilter();
 function startGps() {
   if (!('geolocation' in navigator) || watchId != null) return;
   watchId = navigator.geolocation.watchPosition((p) => {
@@ -502,45 +485,70 @@ function draw() {
   $('#screen').innerHTML = homeView(); // two pages only: the main screen and today's drives
 }
 
+// ---------- Page 1: the dashboard (the old Speedo layout, without the map) ----------
+// Speed gauge with the limit sign, trip, altitude, tilt, speeding up, braking and the live AI score,
+// plus one Start / Stop button. While moving, nothing reacts to taps.
 const limitSign = (kmh) => `<div class="limit">${kmh}</div>`;
-function calmSide(withClock) {
-  const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
-  if (S.over) return `<div class="calm-side calm-over"><div class="co-word">Slow down</div><div class="co-v">${v}</div><div class="co-lim">${lim ? `limit ${lim}` : `your alert ${settings.alertKmh}`}</div></div>`;
-  const you = settings.speedShow === 'over' ? '' : `<div class="cs-you">${lim ? 'you ' : ''}${v}${lim ? '' : ' km/h'}</div>`;
-  return `<div class="calm-side">${withClock ? `<div class="cs-clock">${clock(S.now)}</div>` : '<div></div>'}
-    <div class="cs-mid">${lim ? limitSign(lim) : ''}${you}</div>
-    <div class="cs-wx">${S.weather ? `${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</div></div>`;
+const hms = (s) => { s = Math.max(0, Math.round(s)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`; };
+function gauge() {
+  const v = Math.round(speedKmh()), lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, max = 240, L = 424.1, C = 565.5;
+  const val = (Math.min(max, v) / max) * L, rz = lim ? (Math.min(max, lim) / max) * L : null;
+  return `<div class="tile gcard${S.over ? ' over' : ''}">
+    <svg class="gs" viewBox="0 5 240 210" aria-hidden="true"><g transform="rotate(135 120 110)" fill="none" stroke-width="13">
+      <circle class="g-trk" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${L} ${C}"/>
+      ${rz != null ? `<circle class="g-rz" cx="120" cy="110" r="90" stroke-dasharray="0 ${rz.toFixed(1)} ${(L - rz).toFixed(1)} ${C}"/>` : ''}
+      <circle class="g-val" cx="120" cy="110" r="90" stroke-linecap="round" stroke-dasharray="${Math.max(0.1, val).toFixed(1)} ${C}"/></g>
+      <text class="g-v" x="120" y="128" text-anchor="middle">${v}</text><text class="g-u" x="120" y="150" text-anchor="middle">km/h</text>
+      <text class="g-n" x="48" y="186" text-anchor="middle">0</text><text class="g-n" x="192" y="186" text-anchor="middle">${max}</text></svg>
+    <div class="g-sign${lim ? '' : ' dim'}">${limitSign(lim ?? '––')}</div>
+    ${S.over ? '<div class="g-warn">Slow down</div>' : S.road?.cameraAheadM >= 0 ? `<div class="g-warn">Camera ${Math.round(S.road.cameraAheadM)} m</div>` : ''}</div>`;
 }
-function calmFree() {
-  const panel = settings.idlePanel, c = S.car;
-  let hero;
-  hero = `<div class="calm-hero cf-free"><div class="ch-txt"><div class="ch-clock">${clock(S.now)}</div><div class="ch-road">${esc(S.road?.roadName || 'Driving')}</div></div></div>`;
-  const brakes = c?.harshBraking ?? 0;
-  const foot = `<div class="calm-foot"><div class="cf-row"><span class="cf-road">${km(c?.tripKm ?? 0)} km · ${Math.round((c?.movingSeconds ?? 0) / 60) || '–'} min · average ${(c?.averageKmh ?? 0).toFixed(0)} km/h</span>
-    <span class="cf-road">${brakes ? `${brakes} hard brake${brakes === 1 ? '' : 's'}` : 'Smooth so far'}</span></div></div>`;
-  return `<div class="calm${S.over ? ' is-over' : ''}">${topBar()}<div class="calm-main">${hero}${calmSide(false)}</div>${strip()}${foot}</div>`;
+function gTile(kind) {
+  const brk = kind === 'brake', a = brk ? Math.max(0, -motion.a) : Math.max(0, motion.a);
+  const peak = brk ? motion.peakBrake : motion.peakAccel, w = Math.min(100, a / 4 * 100);
+  return `<div class="tile gx${brk && a >= 3 ? ' hot' : ''}"><div class="label">${brk ? 'Brake' : 'Accel'}</div>
+    <div class="big">${a.toFixed(1)}<span class="unit">m/s²</span></div>
+    <div class="gbar ${brk ? 'b' : 'a'}"><i style="width:${w.toFixed(0)}%"></i></div><div class="sub">peak ${peak.toFixed(1)}</div></div>`;
 }
-function driveView() {
-  return calmFree();
+function tripTile() {
+  const c = S.car, t0 = tripRec.points[0]?.[0];
+  const secs = S.recording && t0 ? ((S.fix?.time ?? Date.now()) - t0) / 1000 : (c?.movingSeconds ?? 0);
+  return `<div class="tile"><div class="label">Trip</div><div class="big">${(c?.tripKm ?? 0).toFixed(2)}<span class="unit">km</span></div>
+    <div class="sub">${hms(secs)} · avg ${(c?.averageKmh ?? 0).toFixed(0)} km/h</div></div>`;
 }
-// The instrument row (old Speedo style): tilt and roll, a speeding-up / braking bar, the live score.
-function gBar() {
-  const a = motion.a, w = Math.min(50, Math.abs(a) / 4 * 50);
-  const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
-  return `<div class="gb"><div class="gb-top"><span class="label">Accel · Brake</span><b class="${a < -3 ? 'bad' : ''}">${(a > -0.05 ? '+' : '−') + Math.abs(a).toFixed(1)}<small> m/s²</small></b></div>
-    <div class="gbar2"><i class="gb-mid"></i><i class="${a >= 0 ? 'gb-acc' : 'gb-brk'}" style="${a >= 0 ? 'left:50%' : `left:${50 - w}%`};width:${w.toFixed(1)}%"></i></div>
-    <div class="gb-sub"><span>brake peak ${motion.peakBrake.toFixed(1)}</span><span>${word}</span><span>peak ${motion.peakAccel.toFixed(1)}</span></div></div>`;
+function altTile() {
+  const alt = known(S.car?.altitudeM) ?? S.fix?.altitude ?? null, gr = known(S.car?.gradePct);
+  return `<div class="tile"><div class="label">Altitude</div><div class="big">${alt != null ? Math.round(alt) : '–'}<span class="unit">m</span></div>
+    <div class="sub">${gr != null ? `${gr >= 0.5 ? '▲ ' : gr <= -0.5 ? '▼ ' : ''}${Math.abs(gr).toFixed(1)}% grade` : S.weather ? `${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : '–'}</div></div>`;
+}
+function tiltTile() {
+  const t = tilt.read();
+  const note = ({ denied: 'Tap to allow motion', none: 'No tilt sensor', cal: 'Levelling: hold still', wait: 'Starting…', off: 'Tap to start tilt' })[t.state];
+  return `<button class="tile tiltT" data-act="tiltTap"><div class="label">Tilt</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div>${t.ok ? '' : `<div class="sub">${note || 'Tap to start tilt'}</div>`}</button>`;
 }
 function scoreTile() {
   const v = liveScore.value, nxt = liveScore.nextClock();
   const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
-  return `<div class="ls"><span class="label">Score · ${Math.round(liveScore.every() / 60000)} min</span>
-    <div class="ls-v ${col}">${v ?? '–'}</div><div class="ls-sub">${v == null ? (nxt ? `first at ${nxt}` : 'starts when you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
+  return `<div class="tile"><div class="label">AI score · ${Math.round(liveScore.every() / 60000)} min</div><div class="big ${col}">${v ?? '–'}</div>
+    <div class="sub ellip">${v == null ? (S.recording && nxt ? `first at ${nxt}` : 'grades you while you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
 }
-function strip() {
-  return `<div class="strip"><button class="stile st-tilt" data-act="tiltTap"><span class="label">Tilt${({ denied: ' · motion off', none: ' · no sensor', cal: ' · levelling' })[tilt.read().state] || ''}</span><div data-tilt="strip">${tiltCars(tilt.read(), 'strip')}</div></button>
-    <div class="stile">${gBar()}</div><div class="stile">${scoreTile()}</div></div>`;
+function recButton() {
+  if (S.recording) return S.moving
+    ? '<div class="recbtn on locked"><i></i>Recording · saves when you stop</div>'
+    : '<button class="recbtn on" data-act="recToggle"><i></i>Stop &amp; save</button>';
+  return `<button class="recbtn" data-act="recToggle">Start</button>`;
 }
+function dashView() {
+  return `<div class="dash">${topBar()}<div class="dgrid">
+    <div class="dg-g">${gauge()}</div>
+    ${tripTile()}${gTile('accel')}
+    ${altTile()}${gTile('brake')}
+    ${tiltTile()}${scoreTile()}
+    <div class="dg-rec">${recButton()}</div></div>
+    <div class="dmsg">${S.locationDenied ? 'Location is off for Safari: Settings → Privacy → Location Services → Safari Websites → While Using.' : !S.fix ? 'Waiting for GPS…' : S.recording ? 'Recording this drive. It saves by itself after 3 minutes stopped.' : 'Press Start, or just drive: recording starts by itself once you\'re moving.'}</div>
+    ${S.moving ? '' : pageDots()}</div>`;
+}
+function driveView() { return dashView(); }
 function topBar() {
   const t = tilt.read();
   const li = (on, warn, txt) => `<span class="li${on ? ' ok' : warn ? ' warn' : ''}"><i></i>${txt}</span>`;
@@ -568,22 +576,9 @@ function todayView() {
     <div class="col grow td-right"><div class="label">Drives today</div><div class="drvs">${rows}</div></div></div>`;
 }
 const pageDots = () => `<div class="dots"><button class="${S.page ? '' : 'on'}" data-act="page" data-p="0" aria-label="Main page"></button><button class="${S.page ? 'on' : ''}" data-act="page" data-p="1" aria-label="Today's drives"></button></div>`;
-function placeTile(ic, label, place, purpose, key) {
-  if (!place) return `<button class="ptile empty" data-act="searchFor" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n">Set ${esc(label)}</span><span class="pt-s">Tap to choose</span></button>`;
-  const away = S.fix ? dist(S.fix, place) / 1000 : null;
-  return `<button class="ptile" data-act="goSaved" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n ellip">${esc(label)}</span>
-    <span class="pt-d">${away != null ? `${km(away)} km` : '&nbsp;'}</span><span class="pt-s ellip">${esc(place.sub || place.name || '')}</span></button>`;
-}
 function homeView() {
-  if (S.page) return `<div class="calm">${topBar()}${todayView()}${pageDots()}</div>`;
-  const last = trips[0];
-  const head = `${topBar()}<div class="ph-head"><div class="ph-clock">${clock(S.now)} <span>${dayText(S.now)}${S.weather ? ` · ${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</span></div>
-    <div class="ph-last">${last ? `Last drive: score ${Math.round(last.score)} · ${km(last.distanceKm)} km` : esc(S.road?.roadName || (S.fix ? 'Ready to drive' : 'Waiting for GPS…'))}</div></div>`;
-  const extra = places.favourites[0] ? placeTile('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : '';
-  return `<div class="calm parked">${head}
-    <button class="where" data-act="gmaps">${icon('search', 24)}<span>Where to? <small class="muted">opens Google Maps</small></span></button>
-    <div class="ptiles">${placeTile('home', 'Home', places.home, 'setHome')}${placeTile('work', 'Work', places.work, 'setWork')}${extra}</div>
-    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : ''}${strip()}${pageDots()}</div>`;
+  if (S.page) return `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`;
+  return dashView();
 }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
@@ -755,62 +750,7 @@ function settingsView() {
 }
 
 // ---------- Search panel ----------
-let searchPurpose = 'go';
-function openSearch(q = '', purpose = 'go') {
-  searchPurpose = purpose;
-  S.menuOpen = false; drawMenu();
-  const el = $('#search');
-  const title = { go: 'Where to?', setHome: 'Find your home address', setWork: 'Find your work address', fav: 'Find a place to save' }[purpose];
-  el.innerHTML = `<div class="bar"><button class="back" data-act="closeSearch" aria-label="Back">‹</button>
-    <form class="field" id="sform">${icon('search', 20)}<input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="${title}" value="${esc(q)}"></form></div>
-    <div id="lock" style="color:var(--warn)" hidden>Typing is locked while driving. Pick a saved place.</div>
-    <div class="cols"><div class="list" id="results"></div><div class="list saved-col" style="width:min(320px,40%);flex:none" id="saved"></div></div>`;
-  el.hidden = false;
-  const saved = [];
-  if (places.home) saved.push(['home', { ...places.home, name: 'Home', sub: places.home.sub || places.home.name }]);
-  if (places.work) saved.push(['work', { ...places.work, name: 'Work', sub: places.work.sub || places.work.name }]);
-  places.favourites.forEach((f) => saved.push(['star', f]));
-  places.recents.slice(0, 6).forEach((r) => saved.push(['clock', r]));
-  const rowHtml = (p, ic) => {
-    const d = S.fix ? dist(S.fix, p) : null;
-    return `<button class="item" data-act="pick" data-p='${esc(JSON.stringify({ name: p.name, sub: p.sub || '', lat: p.lat, lon: p.lon }))}'><span style="color:var(--accent)">${icon(ic, 22)}</span>
-      <div class="main"><div class="n ellip">${esc(p.name)}</div>${p.sub ? `<div class="s ellip">${esc(p.sub)}</div>` : ''}</div>
-      <span class="muted" style="font-size:15px">${d == null ? '' : d < 1000 ? Math.round(d) + ' m' : km(d / 1000) + ' km'}</span></button>`;
-  };
-  $('#saved').innerHTML = saved.map(([ic, p]) => rowHtml(p, ic)).join('');
-  const locked = speedKmh() > 10 && !S.demo;
-  const input = $('#q');
-  input.disabled = locked; $('#lock').hidden = !locked;
-  const results = $('#results');
-  const run = async () => {
-    const t = input.value.trim();
-    if (!t) return;
-    const lower = t.toLowerCase();
-    if (purpose === 'go' && (lower === 'home' || lower === 'work') && places[lower]) { pick(places[lower]); return; }
-    results.innerHTML = '<div class="row muted" style="padding:8px"><div class="spin"></div>Searching…</div>';
-    try {
-      const found = await searchPlaces(t);
-      results.innerHTML = found.length ? found.map((p) => rowHtml(p, 'pin')).join('') : '<div class="muted" style="padding:8px">No places found.</div>';
-    } catch { results.innerHTML = '<div class="muted" style="padding:8px">Search needs the internet.</div>'; }
-  };
-  $('#sform').onsubmit = (e) => { e.preventDefault(); input.blur(); run(); };
-  results.innerHTML = '<div class="muted" style="padding:8px">Type a place, an address or a business.</div>';
-  if (q) run(); else if (!locked) setTimeout(() => input.focus(), 50);
-}
-function closeSearch() { $('#search').hidden = true; $('#search').innerHTML = ''; searchPurpose = 'go'; }
-// No map or routing in Speedo: destinations open in Google Maps, which gives turn-by-turn.
-const gmapsGo = (p) => `https://www.google.com/maps/dir/?api=1&destination=${p.lat.toFixed(6)},${p.lon.toFixed(6)}&travelmode=driving&dir_action=navigate`;
-function openGmaps(p) { location.href = p ? gmapsGo(p) : 'https://www.google.com/maps/dir/?api=1&travelmode=driving'; }
-function pick(p) {
-  const purpose = searchPurpose;
-  closeSearch();
-  if (purpose === 'setHome') { places.home = { name: 'Home', sub: p.name, lat: p.lat, lon: p.lon }; syncPlaces(); show('Home saved'); render(); return; }
-  if (purpose === 'setWork') { places.work = { name: 'Work', sub: p.name, lat: p.lat, lon: p.lon }; syncPlaces(); show('Work saved'); render(); return; }
-  if (purpose === 'fav') { if (!places.favourites.some((f) => same(f, p))) places.favourites.push(p); syncPlaces(); show('Saved to favourites'); render(); return; }
-  places.recents = [p, ...places.recents.filter((r) => !same(r, p))].slice(0, 12); syncPlaces();
-  openGmaps(p);
-}
-
+function closeSearch() {} // no search: Speedo has no navigation
 // ---------- Menu ----------
 const SCREENS = [['home', 'Home'], ['location', 'Location'], ['trips', 'Trips'], ['places', 'Places'], ['settings', 'Settings']];
 function drawMenu() {
@@ -829,12 +769,6 @@ document.addEventListener('click', async (e) => {
   if (!b) return;
   const a = b.dataset.act;
   switch (a) {
-    case 'search': openSearch(); break;
-    case 'searchFor': openSearch('', b.dataset.purpose); break;
-    case 'closeSearch': closeSearch(); break;
-    case 'pick': pick(JSON.parse(b.dataset.p)); break;
-    case 'goSaved': { const p = placeByKey(b.dataset.key); if (p) openGmaps(p); break; }
-    case 'gmaps': openGmaps(null); break;
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
     case 'voice': settings.voiceOn = !settings.voiceOn; saveSettings(); render(); break;
     case 'page': S.page = +b.dataset.p; render(); break;
@@ -855,7 +789,7 @@ document.addEventListener('click', async (e) => {
     case 'tiltTap': if (tilt.read().ok) { tilt.level(); show('Hold still: setting level'); } else tilt.ask(); render(); break;
     case 'tiltLevel': tilt.level(); show('Hold still… levelling'); setTimeout(render, 1600); break;
     case 'tiltDemo': tilt.demo(); S.screen = 'location'; render(); break;
-    case 'recToggle': if (S.recording) { tripRec.finish(); show('Drive saved'); } else { tripRec.startNow(); show('Recording'); } render(); break;
+    case 'recToggle': if (S.recording) { const n = tripRec.points.length; tripRec.finish(); show(n >= 30 ? 'Drive saved' : 'Stopped: too short to save'); } else { tripRec.startNow(); show('Recording'); } render(); break;
     case 'resetMeter': car.resetTrip(); motion.reset(); S.altTrail = []; S.startAlt = null; show('Trip meter reset'); render(); break;
     case 'driverFilter': S.driverFilter = b.dataset.d; S.selectedTrip = null; render(); break;
     case 'tripPane': S.tripPane = b.dataset.k; render(); break;
@@ -969,7 +903,6 @@ function boot() {
   (async () => {
     if (p('demo') === 'trips' || p('demo') === 'all') await demo.seedTrips();
     if (p('demo') === 'drive' || p('demo') === 'all') demo.start();
-    if (p('search')) openSearch(p('search'));
     if (p('practice')) demo.practice(p('practice'));
     if (p('tiltdemo')) tilt.demo();
     render();

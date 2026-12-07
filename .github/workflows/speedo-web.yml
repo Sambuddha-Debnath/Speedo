@@ -4,7 +4,7 @@ name: Speedo web (iPhone Safari)
 # practice runs, and screenshots every screen. Results go to the prerelease speedo-web-latest.
 on:
   push:
-    branches: [speedo-ai-v10]
+    branches: [speedo-ai-v10, 'claude/**']
   workflow_dispatch:
 
 permissions:
@@ -29,10 +29,15 @@ jobs:
           { npm install playwright@1.49.1 && npx playwright install --with-deps webkit; } > install.log 2>&1
           rc=$?
           if [ $rc -ne 0 ]; then echo "::error title=WebKit install failed::$(tail -c 1500 install.log | tr '\n' ' ')"; exit 1; fi
-      - name: Tour
+      - name: Functional tests
+        run: node --test tests/
+      - name: UI tests (WebKit)
         run: |
           (python3 -m http.server 8790 >/dev/null 2>&1 &)
           sleep 2
+          NODE_PATH=/tmp/pw/node_modules node tools/ui-tests.cjs http://localhost:8790/
+      - name: Tour
+        run: |
           set +e
           NODE_PATH=/tmp/pw/node_modules node tools/web-tour.cjs http://localhost:8790/ web-shots > tour.log 2>&1
           rc=$?

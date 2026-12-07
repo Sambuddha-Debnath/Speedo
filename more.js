@@ -78,6 +78,43 @@ export const speedAlert = {
   },
 };
 
+// ---------- GPS speed filter ----------
+// GPS speed as the phone reports it, with three fixes: when Safari gives no speed, work it out from the
+// distance moved (only when the move is bigger than the GPS error); drop one-off jumps no car can make
+// (over ~25 km/h in a second); and standing still reads 0. GPS wanders a few metres and reports 1-6 km/h
+// while parked, so speed stays 0 until the car is clearly moving (7 km/h or more on two fixes in a row
+// with a decent fix) and goes back to 0 below 3 km/h.
+const distM = (aLat, aLon, bLat, bLon) => {
+  const r = Math.PI / 180, x = (bLon - aLon) * r * Math.cos((aLat + bLat) / 2 * r), y = (bLat - aLat) * r;
+  return Math.hypot(x, y) * 6371000;
+};
+export function makeSpeedFilter() {
+  let last = null; const gate = { still: true, hits: 0 };
+  const fn = (c, t) => {
+    let v = c.speed != null && c.speed >= 0 ? c.speed * 3.6 : null;
+    const prev = last, acc = c.accuracy ?? 99;
+    if (v == null && prev && acc <= 25) {
+      const dt = (t - prev.t) / 1000, d = distM(prev.lat, prev.lon, c.latitude, c.longitude);
+      if (dt >= 0.8 && dt <= 5) v = d > Math.max(acc, 5) ? d / dt * 3.6 : 0;
+    }
+    if (v != null && prev?.raw != null) {
+      const dt = Math.max(0.5, (t - prev.t) / 1000);
+      if (Math.abs(v - prev.raw) / dt > 25 && !prev.held) { last = { ...prev, t, lat: c.latitude, lon: c.longitude, held: true }; return prev.v; }
+    }
+    const raw = v;
+    if (v != null) {
+      if (gate.still) {
+        if (v >= 7 && acc <= 30) { if (++gate.hits >= 2) { gate.still = false; gate.hits = 0; } else v = 0; }
+        else { gate.hits = 0; v = 0; }
+      } else if (v < 3) { gate.still = true; v = 0; }
+    }
+    last = { t, lat: c.latitude, lon: c.longitude, v, raw };
+    return v;
+  };
+  fn.gate = gate;
+  return fn;
+}
+
 // ---------- Live speed, acceleration and braking ----------
 // GPS gives speed about once a second. The phone's accelerometer (60 times a second) fills the gaps:
 // Speedo learns which way the car's "forward" points in the phone's frame by matching the sensor
@@ -85,7 +122,7 @@ export const speedAlert = {
 // the shown speed between fixes. Until it has learned (a few speed changes), it falls back to GPS.
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export const motion = {
-  a: 0, aGps: 0, peakAccel: 0, peakBrake: 0, source: 'gps',
+  a: 0, aGps: 0, peakAccel: 0, peakBrake: 0, source: 'gps', stopped: true,
   fix: null,            // last accepted GPS speed sample { t, v (km/h) }
   win: [0, 0, 0], winN: 0, lp: [0, 0, 0], lastEv: 0, sensorAt: 0,
   learn: [0, 0, 0], learnN: 0, F: null, agree: 0, listening: false,
@@ -113,14 +150,16 @@ export const motion = {
     const k = 1 - Math.exp(-dt / 0.25); // ~0.25 s smoothing: quick, but not jittery
     for (let i = 0; i < 3; i++) { this.lp[i] += k * (h[i] - this.lp[i]); this.win[i] += h[i]; }
     this.winN++;
+    if (this.stopped) { this.a = 0; return; } // standing still: hand or engine shake is not speeding up
     if (this.F && this.agree >= 0) {
-      this.a = dot(this.lp, this.F);
+      const v = dot(this.lp, this.F);
+      this.a = Math.abs(v) < 0.25 ? 0 : v;
       this.source = 'sensor';
       this.peaks();
     }
   },
   peaks() {
-    if (Math.abs(this.a) > 9) return;
+    if (this.stopped || Math.abs(this.a) > 9) return;
     if (this.a > this.peakAccel) this.peakAccel = this.a;
     if (-this.a > this.peakBrake) this.peakBrake = -this.a;
   },
@@ -128,6 +167,8 @@ export const motion = {
   onFix(f, rawKmh) {
     if (rawKmh == null || !Number.isFinite(rawKmh)) return;
     const p = this.fix;
+    this.stopped = rawKmh === 0;
+    if (this.stopped) { this.fix = { t: f.time, v: 0 }; this.a = 0; this.aGps = 0; this.win = [0, 0, 0]; this.winN = 0; return; }
     this.fix = { t: f.time, v: rawKmh };
     const mean = this.winN ? this.win.map((x) => x / this.winN) : null;
     this.win = [0, 0, 0]; this.winN = 0;
@@ -150,12 +191,13 @@ export const motion = {
         if (this.agree < 0) { this.learn = [0, 0, 0]; this.learnN = 0; this.F = null; this.agree = 0; } // phone moved: learn again
       }
     }
-    if (!this.F || this.agree < 0 || Date.now() - this.sensorAt > 1500) { this.a = this.aGps; this.source = 'gps'; this.peaks(); }
+    if (!this.F || this.agree < 0 || Date.now() - this.sensorAt > 1500) { this.a = Math.abs(this.aGps) < 0.25 ? 0 : this.aGps; this.source = 'gps'; this.peaks(); }
   },
   turnOk(f) { const prev = this.lastCourse; this.lastCourse = f.course; return prev == null || Math.abs(((f.course - prev + 540) % 360) - 180) < 8; },
   /** Speed to show: the last GPS speed, carried forward by the sensor for up to 1.5 s. */
   liveKmh(now = Date.now()) {
     if (!this.fix) return null;
+    if (this.stopped) return 0;
     const age = (now - this.fix.t) / 1000;
     let v = this.fix.v;
     if (this.source === 'sensor' && age > 0 && age < 1.5) v += this.a * 3.6 * age;
