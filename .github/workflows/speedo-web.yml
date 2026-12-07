@@ -23,7 +23,7 @@ jobs:
         run: |
           npm init -y >/dev/null
           npm install playwright@1.49.1
-          npx playwright install --with-deps webkit
+          npx playwright install --with-deps webkit 2>&1 | tail -5 || { echo '::error title=WebKit install failed::see log'; exit 1; }
       - name: Tour
         run: |
           (cd car && python3 -m http.server 8790 >/dev/null 2>&1 &)
@@ -34,6 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls web-shots/*.png >/dev/null 2>&1 || exit 0
           zip -j speedo-web-screens.zip web-shots/*.png
           if ! gh release view speedo-web-latest >/dev/null 2>&1; then
             gh release create speedo-web-latest --prerelease --target "${GITHUB_SHA}" --title "Speedo web app (latest test)" --notes "WebKit screenshots of the car/ web app, commit ${GITHUB_SHA}"

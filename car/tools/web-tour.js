@@ -17,9 +17,9 @@ require('fs').mkdirSync(out, { recursive: true });
     await p.goto(base + q);
     await p.waitForTimeout(/drive|location|night/.test(name) ? 12000 : 4000);
     await p.screenshot({ path: `${out}/${name}.png` });
-    console.log(name, errs.length ? 'ERROR ' + errs.join(' | ') : 'ok');
+    console.log(errs.length ? `::error title=${name}::${errs.join(' | ').replace(/\n/g, ' ')}` : `${name} ok`);
     bad += errs.length; await p.close();
   }
   await b.close();
   process.exit(bad ? 1 : 0);
-})();
+})().catch((e) => { console.log(`::error title=web tour crashed::${String(e.stack || e).replace(/\n/g, ' ')}`); process.exit(1); });
