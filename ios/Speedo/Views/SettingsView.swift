@@ -14,9 +14,9 @@ struct SettingsView: View {
     var body: some View {
         let p = app.palette
         HStack(spacing: 12) {
-            VStack(spacing: 6) {
-                Text("Settings").font(.system(size: 30, weight: .bold)).foregroundStyle(p.text)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6).padding(.bottom, 4)
+            VStack(spacing: 5) {
+                Text("Settings").font(.system(size: 26, weight: .bold)).foregroundStyle(p.text)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
                 ForEach(sections.indices, id: \.self) { i in
                     let s = sections[i]
                     Button { section = s.0 } label: {
@@ -26,7 +26,7 @@ struct SettingsView: View {
                             Spacer()
                         }
                         .foregroundStyle(section == s.0 ? p.accent : p.text)
-                        .padding(.horizontal, 14).frame(height: 50)
+                        .padding(.horizontal, 14).frame(height: 44)
                         .background(section == s.0 ? p.panel2 : p.panel, in: RoundedRectangle(cornerRadius: 14))
                     }.buttonStyle(.plain)
                 }

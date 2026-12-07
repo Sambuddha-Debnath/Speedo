@@ -30,7 +30,7 @@ struct LocationView: View {
                     profile
                 }
             }
-            .padding(16)
+            .padding(12)
         }
     }
 
@@ -39,17 +39,19 @@ struct LocationView: View {
         return HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(Int(app.speedKmh.rounded()))")
-                    .font(.system(size: 84, weight: .bold, design: .rounded)).foregroundStyle(p.text).monospacedDigit()
-                Text("km/h").font(.system(size: 18)).foregroundStyle(p.muted)
-                if let h = app.fix?.course {
-                    Text("\(Units.compass(h)) \(Int(h))°").font(.system(size: 20, weight: .semibold)).foregroundStyle(p.text)
+                    .font(.system(size: 60, weight: .bold, design: .rounded)).foregroundStyle(p.text).monospacedDigit()
+                HStack(spacing: 10) {
+                    Text("km/h").font(.system(size: 16)).foregroundStyle(p.muted)
+                    if let h = app.fix?.course {
+                        Text("\(Units.compass(h)) \(Int(h))°").font(.system(size: 17, weight: .semibold)).foregroundStyle(p.text)
+                    }
                 }
             }
             if let r = app.road, r.limitKmh > 0 {
-                LimitSign(kmh: Int(r.limitKmh), size: 86)
+                LimitSign(kmh: Int(r.limitKmh), size: 70)
             }
         }
-        .padding(18)
+        .padding(14)
         .background(p.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
@@ -59,25 +61,25 @@ struct LocationView: View {
         let grade = app.car?.gradePct.known
         return HStack(alignment: .top, spacing: 16) {
             Image(systemName: app.night ? "moon.fill" : "sun.max.fill")
-                .font(.system(size: 64))
+                .font(.system(size: 44))
                 .foregroundStyle(app.night ? Color(hex: 0xD8DEE6) : Color(hex: 0xFFC93C))
             VStack(alignment: .trailing, spacing: 4) {
-                Text("Altitude").font(.system(size: 18)).foregroundStyle(p.muted)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text("Altitude").font(.system(size: 16)).foregroundStyle(p.muted)
                     Text(alt.map { "\(Int($0.rounded()))" } ?? "–")
-                        .font(.system(size: 64, weight: .bold, design: .rounded)).foregroundStyle(p.text)
+                        .font(.system(size: 50, weight: .bold, design: .rounded)).foregroundStyle(p.text)
                     Text("m").font(.system(size: 24)).foregroundStyle(p.muted)
                 }
                 if let a = alt, let s = app.startAltitude {
                     let d = Int((a - s).rounded())
-                    Text("\(d >= 0 ? "+" : "")\(d) m since you set off").font(.system(size: 17)).foregroundStyle(p.text)
+                    Text("\(d >= 0 ? "+" : "")\(d) m since you set off").font(.system(size: 15)).foregroundStyle(p.text)
                 }
                 if let g = grade {
                     let band = SpeedoKit.shared.gradeBand(gradePct: g)
                     Text(gradeText(g, band))
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(band == "FLAT" ? p.text : .black)
-                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(band == "STEEP" ? p.bad : (band == "MODERATE" ? Color(hex: 0xF5B400) : p.panel2), in: Capsule())
                 }
             }
@@ -104,7 +106,7 @@ struct LocationView: View {
         return VStack(alignment: .leading, spacing: 6) {
             if let w = app.weather {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("\(Int(w.tempC.rounded()))°").font(.system(size: 44, weight: .bold)).foregroundStyle(p.text)
+                    Text("\(Int(w.tempC.rounded()))°").font(.system(size: 34, weight: .bold)).foregroundStyle(p.text)
                     Text(w.label).font(.system(size: 19, weight: .semibold)).foregroundStyle(p.text)
                 }
                 if w.wet { Text("Wet roads: leave more room").font(.system(size: 15, weight: .semibold)).foregroundStyle(p.warn) }
@@ -116,8 +118,8 @@ struct LocationView: View {
                 Label(n, systemImage: "road.lanes").font(.system(size: 16, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
             }
         }
-        .padding(16)
-        .frame(width: 300, alignment: .leading)
+        .padding(14)
+        .frame(width: 270, alignment: .leading)
         .background(p.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
@@ -153,8 +155,8 @@ struct LocationView: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: 170)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: 140)
         .background(p.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

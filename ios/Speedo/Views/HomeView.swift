@@ -12,7 +12,7 @@ struct HomeView: View {
             VStack(spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(Units.clock(app.now)).font(.system(size: 34, weight: .bold)).foregroundStyle(p.text)
-                    Text(Units.day(app.now)).font(.system(size: 18)).foregroundStyle(p.muted)
+                    Text(Units.day(app.now)).font(.system(size: 18)).foregroundStyle(p.muted).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer()
                     if app.demo {
                         Text("DEMO DATA").font(.system(size: 12, weight: .bold)).foregroundStyle(p.warn)
@@ -33,12 +33,10 @@ struct HomeView: View {
                     HStack(spacing: 10) {
                         if let st = nav.state, let arrival = nav.arrival {
                             Card(padding: 14) {
-                                Text("Arrive").font(.system(size: 15, weight: .medium)).foregroundStyle(p.muted)
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(Units.clock(arrival)).font(.system(size: 36, weight: .bold)).foregroundStyle(p.good)
-                                    Text("\(Units.minutes(st.remainingS)) · \(Units.km(st.remainingM / 1000)) km")
-                                        .font(.system(size: 17)).foregroundStyle(p.muted).lineLimit(1)
-                                }
+                                Text("Arrive \(Units.clock(arrival))").font(.system(size: 30, weight: .bold)).foregroundStyle(p.good)
+                                    .lineLimit(1).minimumScaleFactor(0.7)
+                                Text("\(Units.minutes(st.remainingS)) · \(Units.km(st.remainingM / 1000)) km")
+                                    .font(.system(size: 17)).foregroundStyle(p.muted).lineLimit(1).minimumScaleFactor(0.7)
                             }
                         }
                         Button { app.navigator.stop() } label: {
@@ -91,7 +89,7 @@ struct HomeView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .frame(width: 400)
+            .frame(width: 350)
         }
     }
 }
@@ -108,15 +106,16 @@ struct TurnCard: View {
             if let st = nav.state, nav.phase == .guiding || nav.phase == .arrived {
                 HStack(alignment: .center, spacing: 16) {
                     Image(systemName: maneuverSymbol(st.nextKind))
-                        .font(.system(size: large ? 76 : 50, weight: .bold))
+                        .font(.system(size: large ? 64 : 50, weight: .bold))
                         .foregroundStyle(p.accent)
-                        .frame(width: large ? 96 : 64)
+                        .frame(width: large ? 80 : 64)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(nav.phase == .arrived ? "Arrived" : st.distanceText)
-                            .font(.system(size: large ? 56 : 40, weight: .bold)).foregroundStyle(p.text)
+                            .font(.system(size: large ? 50 : 40, weight: .bold)).foregroundStyle(p.text)
+                            .lineLimit(1).minimumScaleFactor(0.6)
                         Text(nav.phase == .arrived ? nav.destination.name : st.nextInstruction)
-                            .font(.system(size: large ? 24 : 19, weight: .semibold)).foregroundStyle(p.text)
-                            .lineLimit(2).minimumScaleFactor(0.8)
+                            .font(.system(size: large ? 22 : 19, weight: .semibold)).foregroundStyle(p.text)
+                            .lineLimit(3).minimumScaleFactor(0.7).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 if !st.thenInstruction.isEmpty, nav.phase == .guiding {
@@ -189,12 +188,12 @@ struct SpeedBox: View {
         let over = limit > 0 && app.speedKmh > Double(limit) + 3
         VStack(spacing: 0) {
             Text("\(Int(app.speedKmh.rounded()))")
-                .font(.system(size: big ? 88 : 46, weight: .bold, design: .rounded))
+                .font(.system(size: big ? 80 : 46, weight: .bold, design: .rounded))
                 .foregroundStyle(over ? p.bad : p.text)
                 .monospacedDigit()
             Text("km/h").font(.system(size: 15)).foregroundStyle(p.muted)
         }
-        .frame(width: big ? 200 : 112, height: big ? 150 : 100)
+        .frame(width: big ? 180 : 112, height: big ? 130 : 100)
         .background(p.panel, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }

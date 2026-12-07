@@ -53,12 +53,12 @@ struct TripsView: View {
                     }
                 }
             }
-            .frame(width: 400)
+            .frame(width: 360)
 
             VStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(current.map { "\($0.title) · \(Units.whenShort($0.start))" } ?? "Speed on this drive")
-                        .font(.system(size: 20, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
+                        .font(.system(size: 18, weight: .semibold)).foregroundStyle(p.text).lineLimit(1)
                     if track.count > 1 {
                         Chart(track) { pt in
                             AreaMark(x: .value("min", pt.min), y: .value("km/h", pt.kmh))
@@ -94,20 +94,25 @@ struct TripsView: View {
                     HStack(spacing: 10) {
                         stat("Distance", Units.km(t.distanceKm), "km")
                         stat("Time", "\(Int(t.totalMin.rounded()))", "min")
+                    }
+                    .frame(height: 70)
+                    HStack(spacing: 10) {
                         stat("In traffic", "\(Int(t.trafficMin.rounded()))", "min")
                         stat("Top", "\(Int(t.topKmh.rounded()))", "km/h")
+                    }
+                    .frame(height: 70)
+                    HStack {
+                        Text(t.headline + (t.control >= 0 ? " · smoothness \(t.control)" : ""))
+                            .font(.system(size: 15, weight: .medium)).foregroundStyle(p.muted).lineLimit(1).minimumScaleFactor(0.7)
+                        Spacer()
                         if let url = shareURL {
                             ShareLink(item: url) {
-                                Image(systemName: "square.and.arrow.up").font(.system(size: 22, weight: .semibold))
-                                    .frame(width: 64, height: 84).background(p.panel, in: RoundedRectangle(cornerRadius: 18))
+                                Label("GPX", systemImage: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
                             }
-                            .foregroundStyle(p.text)
+                            .foregroundStyle(p.accent)
                         }
                     }
-                    .frame(height: 84)
-                    Text(t.headline + (t.control >= 0 ? " · smoothness \(t.control)" : ""))
-                        .font(.system(size: 16, weight: .medium)).foregroundStyle(p.muted)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 6)
+                    .padding(.horizontal, 6)
                 }
             }
         }
@@ -166,7 +171,7 @@ struct TripsView: View {
         return VStack(alignment: .leading, spacing: 2) {
             Text(label.uppercased()).font(.system(size: 13, weight: .semibold)).foregroundStyle(p.muted)
             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(value).font(.system(size: 30, weight: .bold)).foregroundStyle(p.text)
+                Text(value).font(.system(size: 26, weight: .bold)).foregroundStyle(p.text)
                 Text(unit).font(.system(size: 14)).foregroundStyle(p.muted)
             }
         }

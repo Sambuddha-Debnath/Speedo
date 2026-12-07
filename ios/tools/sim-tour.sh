@@ -28,7 +28,7 @@ shot() { # name wait args...
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   sleep 1
-  xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
+  SIMCTL_CHILD_TZ=Asia/Kolkata xcrun simctl launch "$UDID" "$BUNDLE" "$@" >/dev/null
   sleep "$wait"
   xcrun simctl io "$UDID" screenshot --type=png "$OUT/$name.png" >/dev/null
   echo "shot $name"
@@ -40,7 +40,7 @@ shot 03-location-demo-drive 55 -screen location -demo drive -theme night
 shot 04-home-demo-drive-day 40 -screen home -demo drive -theme day
 shot 05-trips 12 -screen trips -demo trips -theme day
 shot 06-places 10 -screen places -theme night
-shot 07-search 14 -screen home -search "Cubbon Park" -theme night
+shot 07-search 14 -screen home -search "Lalbagh" -theme night
 shot 08-settings-about 8 -screen settings -settings About -theme night
 
 # The simulator captures in portrait; the app is landscape-only, so turn the pictures upright.
