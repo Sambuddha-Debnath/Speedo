@@ -147,7 +147,7 @@ class AncsResponseAssembler {
             val length = b[i + 1].u or (b[i + 2].u shl 8)
             i += 3
             if (i + length > b.size) return null
-            values[id] = String(b, i, length, Charsets.UTF_8)
+            values[id] = b.decodeToString(i, i + length)
             i += length
         }
         return AncsAttributes(uid, values) to i

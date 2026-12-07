@@ -49,7 +49,7 @@ object Ams {
             entity = b[0].u,
             attribute = b[1].u,
             truncated = b[2].u and FLAG_TRUNCATED != 0,
-            value = String(b, 3, b.size - 3, Charsets.UTF_8),
+            value = b.decodeToString(3, b.size),
         )
     }
 }

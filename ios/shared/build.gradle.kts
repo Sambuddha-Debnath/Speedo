@@ -9,6 +9,9 @@ plugins {
 
 kotlin {
     jvm()
+    // A quick non-JVM compile check of the shared code where no Kotlin/Native toolchain is available
+    // (gradle -PjsCheck compileKotlinJs): it rejects java.* the same way the iOS build does.
+    if (project.hasProperty("jsCheck")) js { nodejs() }
     val xcf = XCFramework("SpeedoCore")
     listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
         target.binaries.framework {
