@@ -21,7 +21,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('speedocar.' + k, JSON.stringify(v)); } catch {} },
 };
 const settings = Object.assign({ voiceOn: true, accent: 'en-IN', theme: 'auto', colour: 'blue', autoRecord: true, cameraAlerts: true,
-  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, gauge: 'digital', idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
+  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 S.gh.repo = store.get('ghRepo', '');
 let places = Object.assign({ home: null, work: null, favourites: [], recents: [] }, store.get('places', {}));
@@ -191,31 +191,6 @@ const driving = {
     document.body.classList.toggle('moving', !!S.moving);
   },
 };
-function driveView() {
-  const n = S.nav, lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
-  const over = S.over;
-  const gauge = settings.gauge === 'analog' ? `<div class="dv-dial">${dial(speedKmh(), alertLine(v, lim, settings))}</div>` : `<div class="dv-v">${v}</div><div class="dv-u">km/h</div>`;
-  const left = `<div class="dv-speed${over ? ' over' : ''}">${gauge}
-    ${lim ? `<div class="row" style="justify-content:center;gap:12px;margin-top:6px">${limitSign(lim)}<span class="dv-note">${over ? 'Slow down' : 'Speed limit'}</span></div>` : over ? '<div class="dv-note">Slow down</div>' : ''}</div>`;
-  let right;
-  const st = n?.state;
-  if (n && st && (n.phase === 'guiding' || n.phase === 'arrived')) {
-    const arrived = n.phase === 'arrived';
-    right = `<div class="dv-turn">${icon(arrived ? 'ARRIVE' : st.nextKind, 110, 2.6)}
-      <div class="dv-dist">${arrived ? 'Arrived' : esc(st.distanceText)}</div>
-      <div class="dv-road">${esc(arrived ? n.dest.name : st.nextInstruction)}</div></div>
-      ${!arrived && n.arrival ? `<div class="dv-eta">Arrive <b>${clock(n.arrival)}</b> · ${mins(st.remainingS)}</div>` : ''}`;
-  } else if (n) {
-    right = `<div class="dv-turn"><div class="dv-road">${esc(n.message || 'Finding a route…')}</div></div>`;
-  } else {
-    const panel = settings.idlePanel;
-    if (panel === 'tilt') right = `<div class="dv-turn"><div data-tilt="big">${tiltCars(tilt.read(), 'big')}</div></div>`;
-    else if (panel === 'g') right = `<div class="dv-turn">${gMeter()}</div>`;
-    else right = `<div class="dv-turn"><div class="dv-dist">${clock(S.now)}</div><div class="dv-road">${esc(S.road?.roadName || '')}</div></div>`;
-    right += `<div class="dv-eta">Trip ${km(S.car?.tripKm ?? 0)} km</div>`;
-  }
-  return `<div class="drive">${left}<div class="dv-right">${right}</div></div>`;
-}
 function gMeter(big = true) {
   const a = motion.a, fs = big ? 'clamp(56px,20vh,92px)' : 'clamp(30px,9vh,40px)';
   const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
@@ -277,7 +252,11 @@ function buildRoute(r) {
   const flat = g.line;
   const line = [];
   for (let i = 0; i + 1 < flat.length; i += 2) line.push({ lat: flat[i], lon: flat[i + 1] });
-  return { guide: g, line };
+  // Where each turn sits along the route (0..1), for the journey ribbon's dots.
+  const total = r.distance || 1, marks = [];
+  let run = 0;
+  for (const leg of r.legs || []) for (const st of leg.steps || []) { if (run > 0) marks.push(run / total); run += st.distance || 0; }
+  return { guide: g, line, marks, totalM: r.distance || 0 };
 }
 
 // Built-in demo route (MG Road → Lalbagh) used only when the demo can't reach the router (offline tests).
@@ -322,7 +301,7 @@ const nav = {
       if (gen !== this.gen || !S.nav) return;
       const best = all[0];
       if (reroute) best.guide.markJoined();
-      Object.assign(S.nav, { phase: 'guiding', guide: best.guide, line: best.line, message: null, state: null });
+      Object.assign(S.nav, { phase: 'guiding', guide: best.guide, line: best.line, marks: best.marks, totalM: best.totalM, message: null, state: null });
       if (!reroute) { const first = best.guide.firstInstruction(); voice.say(first ? `Starting route. ${first}.` : 'Starting route.'); }
       if (S.fix) this.follow(S.fix);
       render();
@@ -596,31 +575,71 @@ function turnCard(large = true) {
   return `<div class="card"><div class="row" style="min-height:90px">${n.phase === 'failed' ? `<span style="color:var(--warn);font-size:30px">⚠︎</span>` : '<div class="spin"></div>'}
     <div style="min-width:0"><div style="font-size:20px;font-weight:600">${esc(n.message || 'Finding a route…')}</div><div class="muted ellip">${esc(n.dest.name)}</div></div></div></div>`;
 }
-function homeView() {
-  const n = S.nav, c = S.car, lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
-  const over = S.over;
-  let left = `<div class="clock"><span class="t">${clock(S.now)}</span><span class="d">${dayText(S.now)}</span>
-    ${S.demo ? '<span class="demo">DEMO DATA</span>' : ''}
-    ${n ? `<button class="iconbtn" data-act="voice">${icon(settings.voiceOn ? 'speaker' : 'mute', 22)}</button>` : ''}</div>`;
-  if (n) {
-    left += turnCard(true);
-    left += `<div class="row" style="align-items:stretch">${n.state && n.arrival ? `<div class="card grow" style="padding:14px"><div class="arrive ellip">Arrive ${clock(n.arrival)}</div>
-      <div class="muted ellip" style="font-size:17px;margin-top:6px">${mins(n.state.remainingS)} · ${km(n.state.remainingM / 1000)} km</div></div>` : '<div class="grow"></div>'}
-      <button class="end" data-act="end">${icon('x', 26, 3)}End</button></div>`;
+// ---------- Speedo Calm: the drive and home screens ----------
+// The car's own dash already shows speed, so Speedo keeps it small, next to the limit sign, and only
+// makes it big (orange) when you're over. The turn is the hero; a journey ribbon shows progress.
+function calmSide(withClock) {
+  const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, v = Math.round(speedKmh());
+  if (S.over) return `<div class="calm-side calm-over"><div class="co-word">Slow down</div><div class="co-v">${v}</div><div class="co-lim">${lim ? `limit ${lim}` : `your alert ${settings.alertKmh}`}</div></div>`;
+  const you = settings.speedShow === 'over' ? '' : `<div class="cs-you">${lim ? 'you ' : ''}${v}${lim ? '' : ' km/h'}</div>`;
+  return `<div class="calm-side">${withClock ? `<div class="cs-clock">${clock(S.now)}</div>` : '<div></div>'}
+    <div class="cs-mid">${lim ? limitSign(lim) : ''}${you}</div>
+    <div class="cs-wx">${S.weather ? `${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</div></div>`;
+}
+function ribbon(n) {
+  const st = n.state, total = n.totalM || st.remainingM || 1;
+  const p = Math.max(0, Math.min(1, 1 - st.remainingM / total));
+  const dots = (n.marks || []).filter((m) => m > p + 0.01 && m < 0.99).map((m) => `<i class="rb-dot" style="left:${(m * 100).toFixed(1)}%"></i>`).join('');
+  return `<div class="ribbon"><i class="rb-line"></i><i class="rb-done" style="width:${(p * 100).toFixed(1)}%"></i>${dots}<i class="rb-end"></i><i class="rb-car" style="left:${(p * 100).toFixed(1)}%"></i></div>`;
+}
+function calmRoute(parked) {
+  const n = S.nav, st = n.state;
+  let hero, foot = '';
+  if (st && (n.phase === 'guiding' || n.phase === 'arrived')) {
+    const arrived = n.phase === 'arrived';
+    const d = arrived ? 'Arrived' : esc(st.distanceText).replace(/^([\d.,]+)\s*(\S+)$/, '$1<span class="ch-u">$2</span>');
+    hero = `<div class="calm-hero"><span class="ch-ic">${icon(arrived ? 'ARRIVE' : st.nextKind, 118, 2.4)}</span><div class="ch-txt">
+      <div class="ch-dist">${d}</div><div class="ch-road">${esc(arrived ? n.dest.name : st.nextInstruction)}</div>
+      ${st.thenInstruction && !arrived ? `<div class="ch-then">then ${esc(st.thenInstruction.charAt(0).toLowerCase() + st.thenInstruction.slice(1))}</div>` : ''}</div></div>`;
+    if (!arrived) foot = `<div class="calm-foot"><div class="cf-row"><span class="cf-road ellip">${esc(S.road?.roadName || n.dest.name)}</span>
+      <span class="cf-eta">Arrive <b>${n.arrival ? clock(n.arrival) : '–'}</b> <small>· ${mins(st.remainingS)} · ${km(st.remainingM / 1000)} km</small></span></div>${ribbon(n)}</div>`;
   } else {
-    const road = S.road?.roadName || (S.fix ? 'Ready to drive' : 'Waiting for GPS…');
-    left += `<div class="card" style="min-height:110px"><div class="ellip" style="font-size:24px;font-weight:700">${esc(road)}</div>
-      <div class="row muted" style="font-size:16px;margin-top:8px">${S.weather ? `${icon(S.weather.wet ? 'clock' : isNight() ? 'moon' : 'sun', 18)}<span>${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}</span>` : ''}
-      ${S.fix?.course != null && (S.fix.speedKmh ?? 0) > 3 ? `<span>${compass(S.fix.course)} ${Math.round(S.fix.course)}°</span>` : ''}</div>
-      ${S.locationDenied ? '<div style="color:var(--warn);font-size:14px;margin-top:6px">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : ''}</div>
-      <button class="where" data-act="search">${icon('search', 22)}<span>Where to?</span></button>`;
+    hero = `<div class="calm-hero"><span class="ch-ic">${n.phase === 'failed' ? `<span style="color:var(--warn);font-size:80px">⚠︎</span>` : '<div class="spin"></div>'}</span>
+      <div class="ch-txt"><div class="ch-road">${esc(n.message || 'Finding a route…')}</div><div class="ch-then">${esc(n.dest.name)}</div></div></div>`;
   }
-  let right = `<div class="row" style="justify-content:center;gap:14px"><div class="speed${over ? ' over' : ''}"><div class="big v">${v}</div><div class="muted" style="font-size:15px">km/h</div></div>${lim ? limitSign(lim) : ''}</div>
-    <div class="row">${tile('Trip', km(c?.tripKm ?? 0), 'km')}${tile('Average', (c?.averageKmh ?? 0).toFixed(0), 'km/h')}</div>`;
-  right += n
-    ? `<div class="row">${tile('Top', (c?.maxKmh ?? 0).toFixed(0), 'km/h')}${tile('Hard brakes', c?.harshBraking ?? 0, '')}</div>`
-    : `<div class="row">${shortcut('home', 'Home', places.home, 'setHome')}${shortcut('work', 'Work', places.work, 'setWork')}${places.favourites[0] ? shortcut('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : ''}</div>`;
-  return `<div class="col grow home-left">${left}</div><div class="col home-right" style="width:min(350px,42%)">${right}</div>`;
+  const controls = parked ? `<div class="calm-ctl"><button class="iconbtn" data-act="voice">${icon(settings.voiceOn ? 'speaker' : 'mute', 22)}</button><button class="end" data-act="end">${icon('x', 24, 3)}End</button></div>` : '';
+  return `<div class="calm${S.over ? ' is-over' : ''}"><div class="calm-main">${hero}${calmSide(true)}</div>${foot}${controls}</div>`;
+}
+function calmFree() {
+  const panel = settings.idlePanel, c = S.car;
+  let hero;
+  if (panel === 'tilt') hero = `<div class="calm-hero cf-free"><div data-tilt="big">${tiltCars(tilt.read(), 'big')}</div></div>`;
+  else if (panel === 'g') hero = `<div class="calm-hero cf-free">${gMeter()}</div>`;
+  else hero = `<div class="calm-hero cf-free"><div class="ch-txt"><div class="ch-clock">${clock(S.now)}</div><div class="ch-road">${esc(S.road?.roadName || 'Driving')}</div></div></div>`;
+  const brakes = c?.harshBraking ?? 0;
+  const foot = `<div class="calm-foot"><div class="cf-row"><span class="cf-road">${km(c?.tripKm ?? 0)} km · ${Math.round((c?.movingSeconds ?? 0) / 60) || '–'} min · average ${(c?.averageKmh ?? 0).toFixed(0)} km/h</span>
+    <span class="cf-road">${brakes ? `${brakes} hard brake${brakes === 1 ? '' : 's'}` : 'Smooth so far'}</span></div></div>`;
+  return `<div class="calm${S.over ? ' is-over' : ''}"><div class="calm-main">${hero}${calmSide(panel !== 'clock')}</div>${foot}</div>`;
+}
+function driveView() {
+  return (S.nav ? calmRoute(false) : calmFree()) + (S.demo ? '<span class="demo calm-demo">DEMO DATA</span>' : '');
+}
+function placeTile(ic, label, place, purpose, key) {
+  if (!place) return `<button class="ptile empty" data-act="searchFor" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n">Set ${esc(label)}</span><span class="pt-s">Tap to choose</span></button>`;
+  const away = S.fix ? dist(S.fix, place) / 1000 : null;
+  return `<button class="ptile" data-act="goSaved" data-key="${key || ic}" data-purpose="${purpose}">${icon(ic, 26)}<span class="pt-n ellip">${esc(label)}</span>
+    <span class="pt-d">${away != null ? `${km(away)} km away` : '&nbsp;'}</span><span class="pt-s ellip">${esc(place.sub || place.name || '')}</span></button>`;
+}
+function homeView() {
+  if (S.nav) return calmRoute(true);
+  const last = trips[0];
+  const head = `<div class="ph-head"><div class="ph-clock">${clock(S.now)} <span>${dayText(S.now)}${S.weather ? ` · ${Math.round(S.weather.tempC)}° ${esc(S.weather.label)}` : ''}</span>${S.demo ? ' <span class="demo">DEMO DATA</span>' : ''}</div>
+    <div class="ph-last">${last ? `Last drive: score ${Math.round(last.score)} · ${km(last.distanceKm)} km` : esc(S.road?.roadName || (S.fix ? 'Ready to drive' : 'Waiting for GPS…'))}</div></div>`;
+  const extra = places.favourites[0] ? placeTile('star', places.favourites[0].name, places.favourites[0], 'fav', 'fav0') : '';
+  return `<div class="calm parked">${head}
+    <button class="where" data-act="search">${icon('search', 24)}<span>Where to?</span></button>
+    <div class="ptiles">${placeTile('home', 'Home', places.home, 'setHome')}${placeTile('work', 'Work', places.work, 'setWork')}${extra}</div>
+    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : '<div class="ph-note">Pick where you\'re going, then drive. Once you\'re moving, there\'s nothing to tap.</div>'}</div>`;
 }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
@@ -791,7 +810,7 @@ function settingsView() {
   if (s === 'Voice') body = sw('voiceOn', 'Spoken directions', 'Turn prompts play through the iPhone speaker or the car when it is connected over Bluetooth.')
     + `<div class="card set"><h3>Accent</h3>${seg('accent', [['en-IN', 'English (India)'], ['en-GB', 'English (UK)'], ['en-US', 'English (US)']])}<div style="margin-top:10px"><button class="secondary" data-act="testVoice">Test the voice</button></div></div>`;
   else if (s === 'Display') body = `<div class="card set"><h3>Day and night</h3>${seg('theme', [['auto', 'Automatic (sunset)'], ['night', 'Night'], ['day', 'Day']])}</div>
-    <div class="card set"><h3>Speed while driving</h3>${seg('gauge', [['digital', 'Big number'], ['analog', 'Dial']])}</div>
+    <div class="card set"><h3>Your speed while driving</h3>${seg('speedShow', [['small', 'Small, next to the limit'], ['over', 'Only when too fast']])}<p>Your car's dash already shows your speed, so Speedo keeps it small. When you go over, it turns big and orange.</p></div>
     <div class="card set"><h3>Drive screen when there's no route</h3>${seg('idlePanel', [['clock', 'Clock'], ['tilt', 'Tilt'], ['g', 'Speeding up / braking']])}<p>While you drive, Speedo shows one big screen with nothing to tap. This picks what fills the right side when you aren't following a route.</p></div>
     ${sw('hud', 'HUD mirror', 'Flips the drive screen so it reads correctly as a reflection in the windscreen. Lay the phone flat under the glass. It only flips while you drive.')}
     <div class="card set"><h3>Accent colour</h3><div class="row" style="gap:16px;padding:6px 4px">${Object.keys(ACCENTS).map((k) => `<button class="swatch${settings.colour === k ? ' on' : ''}" style="background:${ACCENTS[k][isNight() ? 0 : 1]}" data-act="set" data-key="colour" data-v="${k}" aria-label="${k}"></button>`).join('')}</div></div>`;

@@ -1,5 +1,5 @@
 // Speedo Car web app: network first, cached copy when offline.
-const CACHE = 'speedo-car-v4';
+const CACHE = 'speedo-car-v5';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png',
   'more.js', 'lib/tilt-reference.js', 'lib/gps-reference.js', 'lib/data-processor.js', 'lib/event-detector.js', 'lib/scoring-engine.js', 'lib/analytics-dashboard.js',
   'engine/speedo-shared.js', 'engine/kotlin-kotlin-stdlib.js', 'engine/kotlin_org_jetbrains_kotlin_kotlin_dom_api_compat.js'];

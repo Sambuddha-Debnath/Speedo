@@ -125,19 +125,6 @@ svg.chart { width: 100%; height: 100%; display: block; overflow: visible; }
 
 /* Hands-off driving screen: two huge readings, nothing to tap. */
 body.moving #edge { visibility: hidden; }
-.drive { flex: 1; display: flex; gap: 18px; align-items: stretch; min-width: 0; }
-.dv-speed { flex: 0 0 42%; background: var(--panel); border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.dv-speed.over { background: #E53935; color: #fff; }
-.dv-speed.over .dv-u, .dv-speed.over .dv-note { color: #fff; }
-.dv-v { font-size: clamp(110px, 42vh, 190px); font-weight: 800; line-height: .9; letter-spacing: -4px; font-variant-numeric: tabular-nums; }
-.dv-u { font-size: 22px; color: var(--muted); }
-.dv-note { font-size: 20px; font-weight: 700; color: var(--muted); }
-.dv-right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.dv-turn { flex: 1; background: var(--panel); border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 14px; color: var(--accent, #1A73E8); }
-.dv-dist { font-size: clamp(56px, 20vh, 92px); font-weight: 800; color: var(--text); line-height: 1; }
-.dv-road { font-size: clamp(20px, 6.5vh, 28px); font-weight: 600; color: var(--text); margin-top: 8px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.dv-eta { background: var(--panel); border-radius: 22px; padding: 14px 20px; font-size: clamp(20px, 6.5vh, 28px); color: var(--muted); text-align: center; }
-.dv-eta b { color: var(--good); }
 
 /* Tilt cars (from the classic app) */
 .tilt { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; width: 100%; }
@@ -153,7 +140,6 @@ body.moving #edge { visibility: hidden; }
 .cg { transform-box: view-box; transition: transform .12s linear; }
 .tilt.warn .cb, .tilt.warn .cw { stroke: var(--warn); }
 /* Analog dial */
-.dv-dial { width: 100%; display: flex; justify-content: center; }
 .dial { width: min(100%, 52vh); height: auto; }
 .dial .dtrack { fill: none; stroke: var(--panel2); stroke-width: 10; stroke-linecap: round; }
 .dial .dred { fill: none; stroke: #E53935; stroke-width: 10; opacity: .55; }
@@ -163,8 +149,6 @@ body.moving #edge { visibility: hidden; }
 .dial .dneedle { stroke: var(--text); stroke-width: 4; stroke-linecap: round; }
 .dial .dhub { fill: var(--text); }
 .dial .dv { fill: var(--text); font-size: 40px; font-weight: 800; text-anchor: middle; }
-.dv-speed.over .dial .dv, .dv-speed.over .dial .dneedle { fill: #fff; stroke: #fff; }
-.dv-speed.over .dial .dval { stroke: #fff; }
 /* HUD mirror: flips the drive screen for a windscreen reflection */
 body.hud #screen { transform: scaleX(-1); }
 /* Text fields in Settings */
@@ -202,11 +186,82 @@ a.gobtn { display: inline-flex; align-items: center; }
   #search .cols > .list { flex: none; overflow: visible; }
   #search .saved-col { width: auto !important; }
   /* Drive screen: speed on top, the turn below, both huge */
-  .drive { flex-direction: column; }
-  .dv-speed { flex: 0 0 40%; }
-  .dv-turn { min-height: 0; }
   .tilt .tv { font-size: clamp(18px, 2.6vh, 24px); }
-  .dv-v { font-size: clamp(120px, 21vh, 200px); }
-  .dv-dist { font-size: clamp(60px, 10vh, 96px); }
   .dial { width: min(100%, 34vh); }
+}
+
+/* ---------- Speedo Calm (drive + home). Speed stays small; the turn is the hero. ---------- */
+.calm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; padding: 10px 14px 6px; position: relative; }
+.calm-main { flex: 1; display: flex; gap: 24px; min-height: 0; }
+.calm-hero { flex: 1; min-width: 0; display: flex; align-items: center; gap: 26px; }
+.ch-ic { flex: none; color: var(--accent); display: flex; }
+.ch-ic svg { width: clamp(80px, 29vh, 120px); height: auto; }
+.ch-txt { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ch-dist { font-size: clamp(56px, 21vh, 88px); font-weight: 800; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; }
+.ch-u { font-size: .42em; font-weight: 600; color: var(--muted); margin-left: 8px; letter-spacing: 0; }
+.ch-road { font-size: clamp(22px, 7vh, 30px); font-weight: 600; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ch-then { font-size: clamp(15px, 4.4vh, 18px); color: var(--muted); }
+.ch-clock { font-size: clamp(72px, 28vh, 120px); font-weight: 300; letter-spacing: -2px; line-height: 1; font-variant-numeric: tabular-nums; }
+.cf-free { justify-content: flex-start; }
+.calm-side { width: clamp(150px, 24%, 210px); flex: none; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; text-align: right; }
+.cs-clock { font-size: 22px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cs-mid { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.cs-you { font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cs-wx { font-size: 15px; color: var(--muted); }
+.calm-over { background: #F4511E; color: #fff; border-radius: 26px; align-items: center; justify-content: center; text-align: center; padding: 12px; }
+.co-word { font-size: 20px; font-weight: 700; }
+.co-v { font-size: clamp(64px, 24vh, 100px); font-weight: 800; line-height: 1; letter-spacing: -2px; font-variant-numeric: tabular-nums; }
+.co-lim { font-size: 17px; font-weight: 600; opacity: .9; }
+.calm-foot { display: flex; flex-direction: column; gap: 10px; flex: none; }
+.cf-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; min-width: 0; }
+.cf-road { font-size: 17px; color: var(--muted); min-width: 0; }
+.cf-eta { font-size: clamp(18px, 5.6vh, 22px); font-weight: 700; white-space: nowrap; }
+.cf-eta b { color: var(--good); }
+.cf-eta small { font-size: 17px; font-weight: 500; color: var(--muted); }
+.ribbon { position: relative; height: 14px; }
+.ribbon i { position: absolute; display: block; }
+.rb-line { left: 0; right: 0; top: 6px; height: 3px; border-radius: 2px; background: var(--panel2); }
+.rb-done { left: 0; top: 6px; height: 3px; border-radius: 2px; background: var(--accent); }
+.rb-dot { top: 3px; width: 9px; height: 9px; margin-left: -4px; border-radius: 50%; background: var(--muted); }
+.rb-end { right: 0; top: 1px; width: 12px; height: 12px; border-radius: 3px; background: var(--good); }
+.rb-car { top: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--bg); }
+.calm-ctl { position: absolute; top: 6px; right: 14px; display: none; }
+.calm-demo { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); }
+#screen:has(> .calm) { position: relative; }
+/* Parked with a route: End and voice sit at the top right; the side column moves down a little. */
+.calm:has(.calm-ctl) .calm-ctl { display: flex; gap: 10px; }
+.calm:has(.calm-ctl) .calm-side { padding-top: 60px; }
+.calm-ctl .end { width: auto; height: 48px; flex-direction: row; padding: 0 16px; gap: 6px; border-radius: 16px; }
+.calm-ctl .iconbtn { margin: 0; height: 48px; }
+/* Parked */
+.parked { gap: 14px; }
+.ph-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
+.ph-clock { font-size: clamp(30px, 10vh, 40px); font-weight: 800; white-space: nowrap; }
+.ph-clock > span:not(.demo) { font-size: 18px; font-weight: 500; color: var(--muted); }
+.ph-last { font-size: 15px; color: var(--muted); text-align: right; }
+.parked .where { height: 64px; flex: none; color: var(--muted); }
+.ptiles { flex: 1; display: flex; gap: 14px; min-height: 0; }
+.ptile { flex: 1; min-width: 0; border-radius: 22px; background: var(--panel); padding: 18px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 8px; text-align: left; }
+.ptile svg { color: var(--accent); flex: none; }
+.ptile .pt-n { font-size: clamp(20px, 6.5vh, 24px); font-weight: 700; max-width: 100%; }
+.ptile .pt-d { font-size: 17px; color: var(--muted); }
+.ptile .pt-s { font-size: 14px; color: var(--muted); opacity: .8; max-width: 100%; }
+.ptile.empty .pt-n { color: var(--muted); }
+.ph-note { font-size: 14px; color: var(--muted); }
+@media (orientation: portrait) {
+  .calm { min-height: 100%; }
+  .calm-main { flex-direction: column; gap: 18px; }
+  .calm-hero { flex-direction: column; align-items: flex-start; justify-content: center; gap: 16px; }
+  .ch-ic svg { width: clamp(90px, 14vh, 130px); }
+  .ch-dist { font-size: clamp(64px, 10vh, 96px); }
+  .ch-clock { font-size: clamp(80px, 13vh, 130px); }
+  .calm-side { width: auto; flex-direction: row; align-items: center; justify-content: space-between; }
+  .cs-mid { flex-direction: row; gap: 12px; }
+  .calm-over { flex-direction: column; justify-content: center; padding: 16px 20px; }
+  .calm:has(.calm-ctl) .calm-side { padding-top: 0; }
+  .cf-row { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .ph-head { flex-direction: column; gap: 4px; }
+  .ph-last { text-align: left; }
+  .ptiles { flex-direction: column; flex: none; }
+  .ptile { flex: none; }
 }
