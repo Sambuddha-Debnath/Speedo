@@ -987,7 +987,18 @@ function begin() {
   voice.unlock(); wake.request(); chime.unlock(); tilt.ask();
   startGps();
 }
+// Size the app to the real screen. In a Home Screen app iOS sometimes reports a shorter layout height
+// than the screen, leaving an empty strip at the bottom; take the tallest honest measure.
+function fitScreen() {
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const portrait = innerHeight >= innerWidth;
+  const scr = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const h = standalone ? Math.max(innerHeight, document.documentElement.clientHeight, scr) : innerHeight;
+  document.documentElement.style.setProperty('--app-h', h + 'px');
+}
+addEventListener('resize', fitScreen); addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 function boot() {
+  fitScreen();
   const p = (k) => params.get(k);
   if (p('theme')) settings.theme = p('theme');
   if (p('set')) for (const kv of p('set').split(',')) { const [k, v] = kv.split(':'); settings[k] = v === 'true' ? true : v === 'false' ? false : /^-?\d+$/.test(v) ? +v : v; }

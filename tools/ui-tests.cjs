@@ -81,7 +81,7 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
         const pgEl = document.querySelector(`#pg${new URLSearchParams(location.search).get('page') || 0}`);
         if (pgEl) for (const k of pgEl.querySelectorAll('.tile, .recbtn, .drv, .dots')) if (r(k).bottom > innerHeight + 1 || r(k).height < 1) out.push(`off screen: ${k.className}`);
         const grid = cur.querySelector('.dgrid2, .today2');
-        if (grid && r(grid).bottom < innerHeight - 90) out.push(`blocks don't fill the screen: ${Math.round(innerHeight - r(grid).bottom)}px empty below`);
+        if (grid && r(grid).bottom < innerHeight - 40) out.push(`blocks don't fill the screen: ${Math.round(innerHeight - r(grid).bottom)}px empty below`);
         if (top && r(top).top < 12) out.push(`header too close to the top edge (${Math.round(r(top).top)}px)`);
         return out;
       });

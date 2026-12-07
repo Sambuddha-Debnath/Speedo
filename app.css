@@ -504,3 +504,17 @@ html, body { overscroll-behavior: none; }
   .tiltT .tilt svg { height: clamp(20px, 4.4vh, 40px) !important; }
   .gx-pk { display: none; }
 }
+/* Use the whole screen down to the bottom edge (Home Screen app: the full screen; Safari: the visible area). */
+#app { bottom: auto !important; height: var(--app-h, 100%); }
+@media (orientation: portrait) {
+  #app { padding-bottom: max(6px, calc(var(--sb) - 12px)) !important; }
+  .pg > .dash { padding-bottom: 0; }
+  .dash .dmsg { display: none; }
+  .dash .dots { margin-top: 0; }
+}
+.dash .dmsg { display: none; }
+.dash .dots { margin-top: 0; }
+@media (orientation: landscape) {
+  .pg > .dash { padding-bottom: 12px; }
+  .dash .dots { position: absolute !important; left: 50% !important; bottom: -2px; transform: translateX(-50%) !important; }
+}
