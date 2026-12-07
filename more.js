@@ -4,6 +4,7 @@
 import { createTiltReference, tiltReferenceAtAngle, calculateTiltAngles, validTiltReference } from './lib/tilt-reference.js';
 import { createGpsReference, trustGpsReference, serialiseGpsReference, applyGpsReference, isGpsReferenceConfident, updateGpsReference } from './lib/gps-reference.js';
 import { detectEvents } from './lib/event-detector.js';
+import { calculateScore, calculateControlScore } from './lib/scoring-engine.js';
 import { buildDistanceWindows, distanceWeightedScore } from './lib/analytics-dashboard.js';
 
 const ls = {
@@ -341,13 +342,25 @@ export async function readClassic() {
 
 // ---------- Trip events (the classic app's event detector) ----------
 const EVENT_NAMES = { possible_harsh_braking: 'Hard brake', possible_harsh_acceleration: 'Hard acceleration', possible_sharp_corner: 'Sharp corner', overspeed: 'Over the limit', prolonged_overspeed: 'Over the limit for a minute' };
-export function tripEvents(pts) {
-  const samples = pts.map((p) => ({
+// ---------- The Speedo AI grade (the classic app's scoring engine): live and after each trip ----------
+export function aiGrade(pts) {
+  const samples = toSamples(pts);
+  const events = detectEvents(samples);
+  const safety = calculateScore(samples, events), control = calculateControlScore(samples);
+  const n = (t) => events.filter((e) => e.eventType === t).length;
+  return { score: safety.score, label: safety.label, control: control.score, controlLabel: control.label,
+    hardBrakes: n('possible_harsh_braking'), hardAccel: n('possible_harsh_acceleration'), corners: n('possible_sharp_corner'), overspeed: n('overspeed') };
+}
+function toSamples(pts) {
+  return pts.map((p) => ({
     timestamp: p[0], gps: { latitude: p[1], longitude: p[2], accuracy: p[5] ?? null },
     vehicle: { speed: p[3] ?? null, heading: p[4] ?? null, altitude: p[6] ?? null, gradient: null },
     motion: {}, road: { speedLimit: p[7] ?? null, speedLimitSource: p[7] ? 'osm' : null },
     quality: { gpsValid: (p[5] ?? 99) <= 40 || p[5] == null, speedValid: p[3] != null && p[3] >= 0 && p[3] <= 250, motionValid: false },
   }));
+}
+export function tripEvents(pts) {
+  const samples = toSamples(pts);
   return detectEvents(samples).filter((e) => EVENT_NAMES[e.eventType]).map((e) => ({ name: EVENT_NAMES[e.eventType], at: e.timestamp, high: e.severity === 'high', value: e.value, unit: e.unit }));
 }
 

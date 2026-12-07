@@ -9,12 +9,9 @@ require('fs').mkdirSync(out, { recursive: true });
   const upright = devices['iPhone 15 Pro'] || devices['iPhone 14 Pro'];
   const ctxP = await b.newContext({ ...(isChromium ? { viewport: upright.viewport, deviceScaleFactor: 1 } : upright), geolocation: { latitude: 12.9756, longitude: 77.606 }, permissions: ['geolocation'], timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
   const ctx = await b.newContext({ ...(isChromium ? { viewport: phone.viewport, deviceScaleFactor: 1 } : phone), geolocation: { latitude: 12.9756, longitude: 77.606 }, permissions: ['geolocation'], timezoneId: 'Asia/Kolkata', locale: 'en-IN' });
-  const shots = [['01-start', ''], ['02-home-drive', '?nostart&demo=drive'], ['03-location', '?nostart&screen=location&tiltdemo=1'],
-    ['04-trips', '?nostart&demo=trips&screen=trips'], ['05-places', '?nostart&demo=trips&screen=places'], ['06-settings-alerts', '?nostart&screen=settings&settings=Alerts'],
-    ['07-night', '?nostart&demo=drive&theme=night'], ['08-search', '?nostart&search=Lalbagh'], ['09-practice-over-limit', '?nostart&practice=highway&set=alertMode:fixed,alertKmh:60'], ['13-practice-free-clock', '?nostart&practice=city'], ['14-home-parked', '?nostart&demo=trips'], ['16-today', '?nostart&demo=trips&page=1'], ['17-live-score', '?nostart&practice=city&set=liveScoreMin:1'], ['15-hud', '?nostart&practice=city&set=hud:true'],
-    ['10-practice-gmeter', '?nostart&practice=stopgo&set=idlePanel:g'], ['11-settings-trips', '?nostart&screen=settings&settings=Trips'], ['12-classic', 'classic/'],
-    ['P1-portrait-home', '?nostart&demo=trips'], ['P2-portrait-drive', '?nostart&demo=drive'], ['P3-portrait-location', '?nostart&screen=location&tiltdemo=1'],
-    ['P4-portrait-trips', '?nostart&demo=trips&screen=trips'], ['P5-portrait-settings', '?nostart&screen=settings&settings=Alerts'], ['P6-portrait-search', '?nostart&search=Lalbagh'], ['P8-portrait-today', '?nostart&demo=trips&page=1'], ['P7-portrait-over', '?nostart&practice=highway&set=alertMode:fixed,alertKmh:60']];
+  const shots = [['01-start', ''], ['02-home-drive', '?nostart&demo=drive'], ['07-night', '?nostart&demo=drive&theme=night'], ['08-search', '?nostart&search=Lalbagh'], ['09-practice-over-limit', '?nostart&practice=highway&set=alertMode:fixed,alertKmh:60'], ['13-practice-free-clock', '?nostart&practice=city'], ['14-home-parked', '?nostart&demo=trips'], ['16-today', '?nostart&demo=trips&page=1'], ['17-live-score', '?nostart&practice=city&set=liveScoreMin:1'], ['15-hud', '?nostart&practice=city&set=hud:true'],
+    ['10-practice-gmeter', '?nostart&practice=stopgo&set=idlePanel:g'], ['12-classic', 'classic/'],
+    ['P1-portrait-home', '?nostart&demo=trips'], ['P2-portrait-drive', '?nostart&demo=drive'], ['P6-portrait-search', '?nostart&search=Lalbagh'], ['P8-portrait-today', '?nostart&demo=trips&page=1'], ['P7-portrait-over', '?nostart&practice=highway&set=alertMode:fixed,alertKmh:60']];
   let bad = 0;
   for (const [name, q] of shots) {
     const p = await (name.startsWith('P') ? ctxP : ctx).newPage(); const errs = [];

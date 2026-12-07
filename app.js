@@ -3,7 +3,7 @@
 // Test hooks (URL): ?screen=home|location|trips|places|settings &demo=drive|trips &theme=day|night
 // &search=text &settings=Voice|Display|Trips|Alerts|Demo|About &nostart=1
 import * as Engine from './engine/speedo-shared.js';
-import { log, chime, speedAlert, alertLine, motion, tilt, tiltCars, dial, readClassic, tripEvents, scoreWindows, saveFile, tripsCsv, sendToGitHub } from './more.js';
+import { aiGrade, log, chime, speedAlert, alertLine, motion, tilt, tiltCars, dial, readClassic, tripEvents, scoreWindows, saveFile, tripsCsv, sendToGitHub } from './more.js';
 
 const { WebCar, WebRouteBuilder, WebPlaces, WebTrip, WebRoads } = Engine;
 const Kit = Engine.Kit.getInstance ? Engine.Kit.getInstance() : Engine.Kit;
@@ -190,8 +190,8 @@ const liveScore = {
     if (now >= this.next) {
       this.next = now + this.every();
       try {
-        const s = this.pts.length >= 30 ? toTrip(this.pts).summary(placeBook) : null;
-        if (s && s.score >= 0 && s.distanceKm >= 0.3) { this.value = Math.round(s.score); this.label = s.scoreLabel || ''; this.at = Date.now(); }
+        const g = this.pts.length >= 30 ? aiGrade(this.pts) : null;
+        if (g && g.score != null) { this.value = Math.round(g.score); this.label = g.label || ''; this.at = Date.now(); }
       } catch (e) { log.add('liveScore', { error: String(e) }); }
     }
   },
@@ -450,6 +450,9 @@ async function saveTrip(pts, to, opts = {}) {
   const s = toTrip(pts).summary(placeBook);
   if (s.sampleCount < 30 || s.distanceKm < 0.3) return null;
   const id = pts[0][0];
+  let ai = null;
+  try { ai = aiGrade(pts); } catch (e) { log.add('aiGrade', { error: String(e) }); }
+  if (ai && ai.score != null) Object.assign(s, { score: Math.round(ai.score), scoreLabel: ai.label, control: ai.control != null ? Math.round(ai.control) : s.control, hardBrakes: ai.hardBrakes });
   const rec = { id, start: id, end: pts[pts.length - 1][0], distanceKm: s.distanceKm, totalMin: s.totalMin, movingMin: s.movingMin, trafficMin: s.trafficMin, avgKmh: s.avgKmh, topKmh: s.topKmh, score: s.score, scoreLabel: s.scoreLabel, control: s.control, hardBrakes: s.hardBrakes, headline: s.headline, from: s.startName, to: s.endName || to || '', driver: opts.driver || settings.driver || 'Me' };
   await db.put(id, pts);
   log.add('trip', { km: +s.distanceKm.toFixed(1), score: s.score, imported: !!opts.imported });
@@ -580,11 +583,9 @@ function render() {
 function draw() {
   applyLook();
   $('#dot').style.background = S.demo ? 'var(--warn)' : S.fix ? 'var(--good)' : 'var(--muted)';
-  const views = { home: homeView, location: locationView, trips: tripsView, places: placesView, settings: settingsView };
   document.body.classList.toggle('hud', !!settings.hud && !!S.moving);
   if (S.moving) { $('#screen').innerHTML = driveView(); return; }
-  $('#screen').innerHTML = (views[S.screen] || homeView)();
-  if (S.screen === 'trips') drawTripChart();
+  $('#screen').innerHTML = homeView(); // two pages only: the main screen and today's drives
 }
 
 const limitSign = (kmh) => `<div class="limit">${kmh}</div>`;
@@ -663,7 +664,7 @@ function scoreTile() {
     <div class="ls-v ${col}">${v ?? '–'}</div><div class="ls-sub">${v == null ? (nxt ? `first at ${nxt}` : 'starts when you drive') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`}</div></div>`;
 }
 function strip() {
-  return `<div class="strip"><div class="stile st-tilt"><span class="label">Tilt${({ denied: ' · motion off', none: ' · no sensor', cal: ' · levelling' })[tilt.read().state] || ''}</span><div data-tilt="strip">${tiltCars(tilt.read(), 'strip')}</div></div>
+  return `<div class="strip"><button class="stile st-tilt" data-act="tiltTap"><span class="label">Tilt${({ denied: ' · motion off', none: ' · no sensor', cal: ' · levelling' })[tilt.read().state] || ''}</span><div data-tilt="strip">${tiltCars(tilt.read(), 'strip')}</div></button>
     <div class="stile">${gBar()}</div><div class="stile">${scoreTile()}</div></div>`;
 }
 function topBar() {
@@ -709,7 +710,7 @@ function homeView() {
   return `<div class="calm parked">${head}
     <button class="where" data-act="search">${icon('search', 24)}<span>Where to?</span></button>
     <div class="ptiles">${placeTile('home', 'Home', places.home, 'setHome')}${placeTile('work', 'Work', places.work, 'setWork')}${extra}</div>
-    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : '<div class="ph-note">Pick where you\'re going, then drive. Swipe left for today\'s drives.</div>'}${pageDots()}</div>`;
+    ${S.locationDenied ? '<div class="ph-note" style="color:var(--warn)">Location is off for Safari. Settings → Privacy → Location Services → Safari Websites → While Using.</div>' : ''}${strip()}${pageDots()}</div>`;
 }
 const tile = (l, v, u) => `<div class="tile"><div class="label">${l}</div><div class="big">${v}${u ? `<span class="unit">${u}</span>` : ''}</div></div>`;
 function shortcut(ic, label, place, purpose, key) {
@@ -1007,7 +1008,7 @@ document.addEventListener('click', async (e) => {
     case 'demo': if (S.demo) demo.stop(); else { S.screen = 'home'; demo.start(); } break;
     case 'seed': await demo.seedTrips(); show('Sample trips added'); break;
     case 'practice': S.screen = 'home'; demo.practice(b.dataset.k); break;
-    case 'tiltTap': if (tilt.read().ok) S.settingsSection = 'Tilt', S.screen = 'settings'; else tilt.ask(); render(); break;
+    case 'tiltTap': if (tilt.read().ok) { tilt.level(); show('Hold still: setting level'); } else tilt.ask(); render(); break;
     case 'tiltLevel': tilt.level(); show('Hold still… levelling'); setTimeout(render, 1600); break;
     case 'tiltDemo': tilt.demo(); S.screen = 'location'; render(); break;
     case 'recToggle': if (S.recording) { tripRec.finish(); show('Drive saved'); } else { tripRec.startNow(); show('Recording'); } render(); break;
@@ -1053,11 +1054,11 @@ document.addEventListener('input', (e) => {
 let swipeX = null;
 $('#screen').addEventListener('touchstart', (e) => { swipeX = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
 $('#screen').addEventListener('touchend', (e) => {
-  if (swipeX == null || S.moving || S.screen !== 'home') return;
+  if (swipeX == null || S.moving) return;
   const dx = e.changedTouches[0].clientX - swipeX; swipeX = null;
   if (Math.abs(dx) > 70) { S.page = dx < 0 ? 1 : 0; render(); }
 }, { passive: true });
-$('#edge').addEventListener('click', () => { if (S.moving) return; S.menuOpen = true; drawMenu(); });
+$('#edge').addEventListener('click', () => { return; if (S.moving) return; S.menuOpen = true; drawMenu(); });
 async function shareGpx(id) {
   const t = trips.find((x) => x.id === id);
   if (!t) return;

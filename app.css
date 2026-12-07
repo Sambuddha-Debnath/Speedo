@@ -331,3 +331,16 @@ a.gobtn { display: inline-flex; align-items: center; }
   .td-left { width: auto; }
   .drvs { overflow: visible; }
 }
+
+/* Two pages only: no side menu. */
+#edge { display: none; }
+#app { padding-left: calc(8px + var(--sl)); }
+button.stile { text-align: left; color: inherit; font: inherit; }
+.parked .ptile { padding: 10px 14px; }
+.parked .ptile .pt-s { display: none; }
+.parked .where { height: 54px; }
+.parked .ptiles { flex: 1; min-height: 0; }
+.parked .ptile { flex-direction: row; align-items: center; gap: 10px; padding: 8px 14px; }
+.parked .ptile .pt-n { font-size: 19px; min-width: 0; flex: 0 1 auto; }
+.parked .ptile .pt-d { font-size: 14px; white-space: nowrap; margin-left: auto; }
+@media (orientation: portrait) { .parked .ptile { min-height: 58px; } }
