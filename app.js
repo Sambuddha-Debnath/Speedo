@@ -201,7 +201,7 @@ function driveView() {
 function gMeter(big = true) {
   const a = motion.a, fs = big ? 'clamp(56px,20vh,92px)' : 'clamp(30px,9vh,40px)';
   const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
-  return `<div style="text-align:center"><div class="label">${word}</div><div class="big" style="font-size:${fs};color:${a < -3 ? 'var(--bad)' : 'var(--text)'}">${(a >= 0 ? '+' : '−') + Math.abs(a).toFixed(1)}<span class="unit">m/s²</span></div>
+  return `<div style="text-align:center"><div class="label">${word}</div><div class="big" style="font-size:${fs};color:${a < -3 ? 'var(--bad)' : 'var(--text)'}">${(a > -0.05 ? '+' : '−') + Math.abs(a).toFixed(1)}<span class="unit">m/s²</span></div>
     <div class="muted" style="font-size:${big ? 20 : 14}px">Peak speed-up ${motion.peakAccel.toFixed(1)} · peak brake ${motion.peakBrake.toFixed(1)}</div></div>`;
 }
 const speedKmh = () => known(S.car?.speedKmh) ?? S.fix?.speedKmh ?? 0;
@@ -624,7 +624,7 @@ function locationView() {
     <div class="row" style="align-items:flex-start;justify-content:space-between">
       <div class="glass row" style="gap:14px"><div><div class="big" style="font-size:clamp(44px,15vh,60px)">${Math.round(speedKmh())}</div>
         <div class="row" style="gap:10px;margin-top:4px"><span class="muted">km/h</span>${f?.course != null ? `<b>${compass(f.course)} ${Math.round(f.course)}°</b>` : ''}</div>
-        <div class="muted" style="font-size:14px;margin-top:4px">${motion.a >= 0 ? '+' : '−'}${Math.abs(motion.a).toFixed(1)} m/s² · brake peak ${motion.peakBrake.toFixed(1)}</div></div>${lim ? limitSign(lim) : ''}</div>
+        <div class="muted" style="font-size:14px;margin-top:4px">${motion.a > -0.05 ? '+' : '−'}${Math.abs(motion.a).toFixed(1)} m/s² · brake peak ${motion.peakBrake.toFixed(1)}</div></div>${lim ? limitSign(lim) : ''}</div>
       <div class="row" style="align-items:flex-start;gap:16px"><span style="color:${night ? '#D8DEE6' : '#FFC93C'}">${icon(night ? 'moon' : 'sun', 44, 1.6)}</span>
         <div style="text-align:right"><div><span class="muted">Altitude </span><span class="big" style="font-size:clamp(36px,12vh,50px)">${alt != null ? Math.round(alt) : '–'}</span><span class="unit" style="font-size:22px">m</span></div>
         ${alt != null && S.startAlt != null ? `<div style="font-size:15px;margin:4px 0 6px">${(alt - S.startAlt >= 0 ? '+' : '') + Math.round(alt - S.startAlt)} m since you set off</div>` : ''}${gradeHtml}</div></div>
