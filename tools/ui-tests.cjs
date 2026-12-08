@@ -42,7 +42,8 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     check(/too short|saved/i.test(await txt(p, '#notice')), 'Stop says what happened', await txt(p, '#notice'));
     // 2b. Tapping the tilt card asks for motion access even while the screen redraws.
     await p.evaluate(() => { window.__asked = 0; window.DeviceOrientationEvent = window.DeviceOrientationEvent || function () {}; DeviceOrientationEvent.requestPermission = () => { window.__asked++; return Promise.resolve('denied'); }; });
-    await p.click('#pg0 .tiltT'); await p.waitForTimeout(300);
+    const tEl = await p.$('#pg0 .tiltT'); await p.click('#pg0 .tiltT'); await p.waitForTimeout(1300);
+    check(await tEl.evaluate((e) => e.isConnected), 'the tilt block stays the same element across redraws (taps land)');
     check(await p.evaluate(() => window.__asked) >= 1, 'tapping the tilt card asks for motion access');
     // 3. Second page.
     await p.click('#pg0 .dots button >> nth=1'); await p.waitForTimeout(400);
@@ -52,7 +53,7 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     await p.context().close();
   }
   // 5. Layout: nothing overlaps or spills out of its card, in portrait and landscape, on both pages.
-  for (const [name, vp] of [['portrait', { width: 393, height: 659 }], ['portrait-tall', { width: 393, height: 852 }], ['landscape', { width: 852, height: 340 }], ['small-phone', { width: 375, height: 553 }]]) {
+  for (const [name, vp] of [['portrait', { width: 393, height: 659 }], ['portrait-tall', { width: 393, height: 852 }], ['landscape', { width: 852, height: 340 }], ['small-phone', { width: 375, height: 553 }], ['safari-bars', { width: 393, height: 740 }]]) {
     for (const page of [0, 1]) {
       const ctx = await b.newContext({ viewport: vp, geolocation: { ...home, accuracy: 17 }, permissions: ['geolocation'] });
       const p = await ctx.newPage(); await p.goto(base + `?nostart&page=${page}`); await p.waitForTimeout(1500);
@@ -114,17 +115,26 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     check(p.errs.length === 0, 'no script errors (swipe)', p.errs.join(' | '));
     await p.context().close();
   }
-  // 4. Driving off: recording starts by itself and the screen locks.
+  // 4a. Driving off WITHOUT pressing Start: nothing is recorded (Start / Stop only).
   {
     const p = await newPage();
+    for (let i = 0; i < 8; i++) { await p.context().setGeolocation({ ...north(i * 12), accuracy: 5 }); await p.waitForTimeout(1000); }
+    check(!(await recOn(p)), 'driving without pressing Start does not record');
+    await p.context().close();
+  }
+  // 4. Start pressed, then driving off: recording carries on and the screen locks.
+  {
+    const p = await newPage();
+    await p.click('.recbtn'); await p.waitForTimeout(400);
     for (let i = 0; i < 12; i++) { await p.context().setGeolocation({ ...north(i * 12), accuracy: 5 }); await p.waitForTimeout(1000); }
     const v = +(await txt(p, '.g-v'));
     check(v >= 30 && v <= 55, 'driving at ~43 km/h shows the speed', `got ${v}`);
-    check(await recOn(p), 'recording starts by itself when driving');
+    check(await recOn(p), 'recording carries on while driving');
     check(/Recording/.test(await txt(p, '.recbtn')) && (await p.locator('button.recbtn').count()) === 0, 'while driving the record button cannot be tapped');
     // stop: GPS stays put, speed returns to 0
     for (let i = 0; i < 4; i++) { await p.context().setGeolocation({ ...north(11 * 12), accuracy: 5 }); await p.waitForTimeout(1000); }
     check((await txt(p, '.g-v')).trim() === '0', 'stopping returns to 0 km/h', await txt(p, '.g-v'));
+    check(await recOn(p) && /Stop/.test(await txt(p, '.recbtn')), 'once parked it keeps recording until Stop is tapped');
     check(p.errs.length === 0, 'no script errors (driving)', p.errs.join(' | '));
     await p.context().close();
   }

@@ -20,11 +20,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('speedocar.' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('speedocar.' + k, JSON.stringify(v)); } catch {} },
 };
-const settings = Object.assign({ voiceOn: true, accent: 'en-IN', theme: 'auto', colour: 'blue', autoRecord: true, cameraAlerts: true,
+const settings = Object.assign({ voiceOn: true, accent: 'en-IN', theme: 'auto', colour: 'blue', autoRecord: false, cameraAlerts: true,
   alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', liveScoreMin: 10, idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 // One-time move to the old Speedo look (lime at night, black by day).
 if (!store.get('lookV2', false)) { settings.colour = 'classic'; saveSettings(); store.set('lookV2', true); }
+// Recording is now only by the Start / Stop button (person's choice, Dec 8).
+if (!store.get('recV2', false)) { settings.autoRecord = false; saveSettings(); store.set('recV2', true); }
 S.gh.repo = store.get('ghRepo', '');
 let places = Object.assign({ home: null, work: null, favourites: [], recents: [] }, store.get('places', {}));
 let trips = store.get('trips', []);
@@ -341,7 +343,6 @@ const tripRec = {
     if (v >= 3) this.lastMoving = f.time;
     const lim = S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null;
     this.points.push([f.time, f.lat, f.lon, f.speedKmh, f.course, f.accuracy, f.altitude, lim]);
-    if (f.time - this.lastMoving > 180000) this.finish();
   },
   startNow() { if (S.recording) return; S.recording = true; this.points = []; this.lastMoving = Date.now(); car.resetTrip(); motion.reset(); },
   finish() {
@@ -478,6 +479,22 @@ function render() {
   renderQueued = true;
   requestAnimationFrame(() => { renderQueued = false; draw(); });
 }
+// Update a page to new HTML by changing only what differs, keeping the same elements on screen.
+const tpl = document.createElement('div');
+function morph(a, b) {
+  if (a.nodeType !== b.nodeType || a.nodeName !== b.nodeName) { a.replaceWith(b); return; }
+  if (a.nodeType === 3) { if (a.data !== b.data) a.data = b.data; return; }
+  if (a.nodeType !== 1) return;
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
+  for (const at of [...b.attributes]) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
+  syncKids(a, b);
+}
+function syncKids(a, b) {
+  const ak = [...a.childNodes], bk = [...b.childNodes];
+  for (let i = 0; i < bk.length; i++) { if (ak[i]) morph(ak[i], bk[i]); else a.appendChild(bk[i]); }
+  for (let i = bk.length; i < ak.length; i++) ak[i].remove();
+}
+function patch(el, html) { tpl.innerHTML = html; syncKids(el, tpl); }
 function draw() {
   applyLook();
   $('#dot').style.background = S.demo ? 'var(--warn)' : S.fix ? 'var(--good)' : 'var(--muted)';
@@ -486,8 +503,9 @@ function draw() {
   // (and the slide animation) isn't interrupted by the once-a-second refresh.
   if (!$('#pager')) $('#screen').innerHTML = '<div id="pager"><div id="track"><section class="pg" id="pg0"></section><section class="pg" id="pg1"></section></div></div>';
   if (S.moving && S.page) S.page = 0; // driving: always the dashboard
-  $('#pg0').innerHTML = dashView();
-  $('#pg1').innerHTML = S.moving ? '' : `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`;
+  // Patched in place (not replaced) so the block under a finger stays the same element and taps land.
+  patch($('#pg0'), dashView());
+  patch($('#pg1'), S.moving ? '' : `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`);
   if (!pager.dragging) pager.place(true);
 }
 
@@ -509,12 +527,12 @@ function altTile() {
 }
 function tiltTile() {
   const t = tilt.read();
-  const note = ({ denied: 'tap to allow', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
+  const note = ({ denied: 'tap, or reopen Safari', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
   return `<div class="tile tiltT" role="button" data-act="tiltTap"><div class="label">Tilt${t.ok ? '' : ` · <span class="tnote2">${note || 'tap to start'}</span>`}</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div></div>`;
 }
 function recButton() {
   if (S.recording) return S.moving
-    ? '<div class="recbtn on locked"><i></i>Recording · saves when you stop</div>'
+    ? '<div class="recbtn on locked"><i></i>Recording · tap Stop once parked</div>'
     : '<button class="recbtn on" data-act="recToggle"><i></i>Stop &amp; save</button>';
   return `<button class="recbtn" data-act="recToggle">Start</button>`;
 }
@@ -862,6 +880,11 @@ document.addEventListener('pointerup', (e) => {
   onAct(under, e);
 });
 document.addEventListener('click', (e) => { if (e.target.closest('[data-act]') && e.detail === 0) onAct(e.target.closest('[data-act]'), e); }); // keyboard
+// iPhone only shows the Motion & Orientation prompt from a real touch, so the tilt block asks
+// straight from touchend / click as well (ask() ignores repeats).
+const askTilt = (e) => { if (!S.moving && e.target.closest('[data-act="tiltTap"]') && !tilt.read().ok) tilt.ask(true); };
+document.addEventListener('touchend', askTilt, { passive: true });
+document.addEventListener('click', askTilt);
 async function onAct(b, e) {
   if (S.moving) return; // nothing to operate while driving
   if (pager.suppressClick) return; // the end of a swipe is not a tap
@@ -987,15 +1010,14 @@ function begin() {
   voice.unlock(); wake.request(); chime.unlock(); tilt.ask();
   startGps();
 }
-// Size the app to the real screen. In a Home Screen app iOS sometimes reports a shorter layout height
-// than the screen, leaving an empty strip at the bottom; take the tallest honest measure.
+// Size the app to exactly the area the browser shows (never taller, so nothing is cut off at the bottom).
+// In a Home Screen app that is the whole screen; in Safari it is the screen minus Safari's own bars.
 function fitScreen() {
-  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
-  const portrait = innerHeight >= innerWidth;
-  const scr = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  const h = standalone ? Math.max(innerHeight, document.documentElement.clientHeight, scr) : innerHeight;
+  const h = Math.round(window.visualViewport?.height || innerHeight);
   document.documentElement.style.setProperty('--app-h', h + 'px');
+  document.body.classList.toggle('standalone', !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches));
 }
+window.visualViewport?.addEventListener('resize', fitScreen);
 addEventListener('resize', fitScreen); addEventListener('orientationchange', () => setTimeout(fitScreen, 300));
 function boot() {
   fitScreen();
@@ -1009,7 +1031,7 @@ function boot() {
   tilt.init();
   setInterval(() => {
     if (S.moving) { render(); return; } // the drive screen has nothing to tap, so redraw freely
-    document.querySelectorAll('[data-tilt]').forEach((el) => { el.innerHTML = tiltCars(tilt.read(), el.dataset.tilt); });
+    document.querySelectorAll('[data-tilt]').forEach((el) => patch(el, tiltCars(tilt.read(), el.dataset.tilt)));
   }, 250);
   render();
   if (!store.get('classicImported', false)) importClassic(false);

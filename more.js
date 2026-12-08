@@ -235,17 +235,21 @@ export const tilt = {
     if (this.state !== 'ok' && this.state !== 'cal') { this.state = 'wait'; this.t0 = Date.now(); }
   },
   /** Call from a tap: iPhone asks for Motion & Orientation access once. */
-  ask() {
+  ask(force = false) {
     if (this.state === 'ok' || this.state === 'cal' || this.asking) return;
-    if (this.state === 'wait' && Date.now() - this.t0 < 2500) return; // still starting
-    const DM = window.DeviceMotionEvent;
-    if (DM && typeof DM.requestPermission === 'function') DM.requestPermission().catch(() => {});
-    const DO = window.DeviceOrientationEvent;
+    if (!force && this.state === 'wait' && Date.now() - this.t0 < 2500) return; // still starting
+    const DO = window.DeviceOrientationEvent, DM = window.DeviceMotionEvent;
     if (!DO) { this.state = 'none'; return; }
     if (typeof DO.requestPermission === 'function') {
+      // Orientation first (that's the one tilt needs); motion shares the same iPhone permission.
       this.asking = true;
-      DO.requestPermission().then((r) => { this.asking = false; log.add('tilt', { perm: r }); if (r === 'granted') this.listen(); else this.state = 'denied'; })
-        .catch(() => { this.asking = false; });
+      let p;
+      try { p = DO.requestPermission(); } catch { this.asking = false; return; }
+      p.then((r) => {
+        this.asking = false; log.add('tilt', { perm: r });
+        if (r === 'granted') { if (DM && typeof DM.requestPermission === 'function') DM.requestPermission().catch(() => {}); this.listen(); }
+        else this.state = 'denied';
+      }).catch(() => { this.asking = false; });
       return;
     }
     this.listen();
@@ -264,7 +268,7 @@ export const tilt = {
     log.add('tilt', { cal: this.auto ? 'auto' : 'level' });
   },
   tick() {
-    if (this.u) this.su = this.su ? this.su.map((x, i) => x + 0.35 * (this.u[i] - x)) : this.u.slice();
+    if (this.u) this.su = this.su ? this.su.map((x, i) => x + 0.1 * (this.u[i] - x)) : this.u.slice();
     if (this.state === 'wait' && this.su) { if (this.cal) this.state = 'ok'; else { this.samples = []; this.t0 = Date.now(); this.state = 'cal'; this.auto = true; } }
     if (this.state === 'wait' && !this.u && Date.now() - this.t0 > 4000) this.state = 'none';
     if (this.state === 'cal') {
@@ -298,7 +302,7 @@ export const tilt = {
   read() {
     if (this.demoAt) {
       const t = (Date.now() - this.demoAt) / 1000;
-      if (t <= 14) return { ok: true, pitch: 28 * Math.sin(t * 1.1), roll: 22 * Math.sin(t * 1.7 + 1), demo: true };
+      if (t <= 14) return { ok: true, pitch: 8 * Math.sin(t * 1.1), roll: 6 * Math.sin(t * 1.7 + 1), demo: true };
       this.demoAt = 0;
     }
     if (this.state !== 'ok') return { ok: false, state: this.state };
@@ -306,10 +310,10 @@ export const tilt = {
   },
 };
 
-/** The two car line drawings: side view for pitch, rear view for roll (2.2x exaggerated, as before). */
+/** The two car line drawings: side view for pitch, rear view for roll (true angles). */
 export function tiltCars(t, size = 'normal') {
   const c = (x) => Math.max(-60, Math.min(60, x));
-  const g = t.demo ? 1.7 : 2.2, p = t.ok ? t.pitch : 0, r = t.ok ? t.roll : 0;
+  const g = 1, p = t.ok ? t.pitch : 0, r = t.ok ? t.roll : 0; // true angles, drawn as they are
   const deg = (v) => (Math.abs(v) < 0.5 ? '0°' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v))}°`);
   const warn = t.ok && Math.max(Math.abs(p), Math.abs(r)) >= 20;
   const label = !t.ok ? ({ denied: 'Motion access is off', none: 'No tilt sensor', cal: 'Levelling…', wait: 'Starting…' }[t.state] || 'Tap to start tilt') : null;
@@ -319,7 +323,7 @@ export function tiltCars(t, size = 'normal') {
       <div class="tv">${t.ok ? deg(p) : '–'}</div><div class="tl">${t.ok ? (Math.abs(p) < 1.5 ? 'Level' : p > 0 ? 'Nose up' : 'Nose down') : 'Pitch'}</div></div>
     <div class="tc"><svg viewBox="0 0 120 60" style="height:${h}"><line class="gl" x1="6" y1="52" x2="114" y2="52"/><g class="cg" style="transform-origin:60px 45px;transform:rotate(${c(r * g).toFixed(1)}deg)"><path class="cb" d="M32 40V30Q32 26 36 25L42 14Q44 11 48 11H72Q76 11 78 14L84 25Q88 26 88 30V40Z"/><rect class="cw" x="30" y="38" width="10" height="14" rx="2"/><rect class="cw" x="80" y="38" width="10" height="14" rx="2"/></g></svg>
       <div class="tv">${t.ok ? deg(r) : '–'}</div><div class="tl">${t.ok ? (Math.abs(r) < 1.5 ? 'Level' : r > 0 ? 'Leans right' : 'Leans left') : 'Roll'}</div></div>
-    ${label ? `<div class="tnote">${label}</div>` : t.est ? '<div class="tnote">Still learning from GPS</div>' : t.demo ? '<div class="tnote">Demo (exaggerated)</div>' : ''}</div>`;
+    ${label ? `<div class="tnote">${label}</div>` : t.est ? '<div class="tnote">Still learning from GPS</div>' : t.demo ? '<div class="tnote">Demo</div>' : ''}</div>`;
 }
 
 // ---------- Analog dial ----------
