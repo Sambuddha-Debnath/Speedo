@@ -527,7 +527,7 @@ function altTile() {
 }
 function tiltTile() {
   const t = tilt.read();
-  const note = ({ denied: 'tap, or reopen Safari', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
+  const note = ({ denied: 'tap to allow', none: 'no sensor', cal: 'hold still', wait: 'starting', off: 'tap to start' })[t.state];
   return `<div class="tile tiltT" role="button" data-act="tiltTap"><div class="label">Tilt${t.ok ? '' : ` · <span class="tnote2">${note || 'tap to start'}</span>`}</div><div data-tilt="strip">${tiltCars(t, 'strip')}</div></div>`;
 }
 function recButton() {
