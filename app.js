@@ -4,6 +4,7 @@
 // &search=text &settings=Voice|Display|Trips|Alerts|Demo|About &nostart=1
 import * as Engine from './engine/speedo-shared.js';
 import { aiGrade, makeSpeedFilter, log, chime, speedAlert, alertLine, motion, tilt, tiltCars, dial, readClassic, tripEvents, scoreWindows, saveFile, tripsCsv, sendToGitHub } from './more.js';
+import { FEATURE_DEFAULTS, fuelCost, rupees, makeSprint, bestSprint, makeBreaks, weekStats, records, mapsLink, driveSummary } from './features.js';
 
 const { WebCar, WebRouteBuilder, WebPlaces, WebTrip, WebRoads } = Engine;
 const Kit = Engine.Kit.getInstance ? Engine.Kit.getInstance() : Engine.Kit;
@@ -21,7 +22,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('speedocar.' + k, JSON.stringify(v)); } catch {} },
 };
 const settings = Object.assign({ voiceOn: true, accent: 'en-IN', theme: 'auto', colour: 'blue', autoRecord: false, cameraAlerts: true,
-  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', liveScoreMin: 10, idlePanel: 'clock', driver: 'Me', blur: true }, store.get('settings', {}));
+  alertMode: 'limit', alertTolerance: 3, alertKmh: 80, alertBeep: true, hud: false, speedShow: 'small', liveScoreMin: 10, idlePanel: 'clock', driver: 'Me', blur: true }, FEATURE_DEFAULTS, store.get('settings', {}));
 const saveSettings = () => store.set('settings', settings);
 // One-time move to the old Speedo look (lime at night, black by day).
 if (!store.get('lookV2', false)) { settings.colour = 'classic'; saveSettings(); store.set('lookV2', true); }
@@ -146,6 +147,7 @@ function onFix(f) {
   driving.onFix(f);
   motion.onFix(f, f.speedKmh);
   tilt.onFix(f, known(S.car.gradePct));
+  extras.onFix(f);
   S.over = speedAlert.check(speedKmh(), S.road && S.road.limitKmh > 0 ? S.road.limitKmh : null, settings);
   if (!S.demo && f.time - (S.loggedAt || 0) > 30000) { S.loggedAt = f.time; log.add('fix', { lat: f.lat, lon: f.lon, v: Math.round(f.speedKmh ?? 0), acc: Math.round(f.accuracy ?? 0) }); }
   weather.onFix(f);
@@ -160,6 +162,35 @@ function onFix(f) {
   }
   render();
 }
+// ---------- New features (features.js): 0-100 timer, take-a-break, spoken drive summary ----------
+const PAGES = 4;
+let sprints = store.get('sprints', []);
+const extras = {
+  sprint: makeSprint(), breaks: makeBreaks(), breakDue: false,
+  onFix(f) {
+    const v = f.speedKmh ?? 0;
+    if (settings.sprintOn) {
+      const r = this.sprint.feed(f.time, v);
+      if (r) {
+        const best = bestSprint(sprints), isBest = r.t100 != null ? (best.t100 == null || r.t100 < best.t100) : (best.t60 == null || r.t60 < best.t60);
+        sprints = [{ ...r, demo: S.demo || undefined }, ...sprints].slice(0, 30); store.set('sprints', sprints);
+        const txt = r.t100 != null ? `0 to 100 in ${r.t100.toFixed(1)} seconds` : `0 to 60 in ${r.t60.toFixed(1)} seconds`;
+        show((isBest ? 'New best · ' : '') + txt.replace(' seconds', ' s').replace('0 to ', '0–'));
+        voice.say((isBest ? 'New best. ' : '') + txt);
+        log.add('sprint', r);
+      }
+    }
+    const b = this.breaks.feed(f.time, v, +settings.breakMin || 120);
+    this.breakDue = settings.breakOn && b.due;
+    if (settings.breakOn && b.ask) { voice.say(`You have been driving for ${Math.floor(b.drivenMin / 60)} hours. Time for a break.`); log.add('break', { min: Math.round(b.drivenMin) }); }
+  },
+  /** When a drive is saved: say how it went. */
+  onSaved(rec, pts, live) {
+    if (!live) return;
+    voice.say(driveSummary(rec, settings));
+  },
+};
+
 // ---------- AI score for this drive: graded every 10 minutes while you drive, and once more when it ends ----------
 const liveScore = {
   value: null, label: '', detail: null, next: 0, drive: null, final: false,
@@ -350,7 +381,7 @@ const tripRec = {
     S.recording = false;
     const pts = this.points; this.points = [];
     liveScore.grade(pts, true);
-    saveTrip(pts);
+    saveTrip(pts, undefined, { live: true });
   },
 };
 function toTrip(pts) {
@@ -372,6 +403,7 @@ async function saveTrip(pts, to, opts = {}) {
   log.add('trip', { km: +s.distanceKm.toFixed(1), score: s.score, imported: !!opts.imported });
   trips = [rec, ...trips.filter((t) => t.id !== id)].sort((a, b) => b.start - a.start);
   store.set('trips', trips);
+  extras.onSaved(rec, pts, !!opts.live);
   if (!opts.quiet) render();
   return rec;
 }
@@ -398,6 +430,7 @@ const demo = {
   practiceTarget() {
     const t = this.ticks;
     if (t > 222) return 0; // the run ends parked, so the speedometer doesn't stay stuck at the last speed
+    if (this.profile === 'launch') return t < 4 ? 0 : t < 45 ? 115 : 0; // 0-100 timer demo
     if (this.profile === 'highway') return t < 15 ? 60 : 92 + 14 * Math.sin(t / 14);
     if (this.profile === 'stopgo') return (t % 40) < 12 ? 0 : 16 + 6 * Math.sin(t / 3);
     return (t % 70) > 58 ? 0 : 38 + 12 * Math.sin(t / 8); // city
@@ -502,11 +535,13 @@ function draw() {
   document.body.classList.toggle('hud', !!settings.hud && !!S.moving);
   // Two pages side by side in a track; only their insides are redrawn, so a swipe in progress
   // (and the slide animation) isn't interrupted by the once-a-second refresh.
-  if (!$('#pager')) $('#screen').innerHTML = '<div id="pager"><div id="track"><section class="pg" id="pg0"></section><section class="pg" id="pg1"></section></div></div>';
+  if (!$('#pager')) $('#screen').innerHTML = `<div id="pager"><div id="track">${[...Array(PAGES)].map((_, i) => `<section class="pg" id="pg${i}"></section>`).join('')}</div></div>`;
   if (S.moving && S.page) S.page = 0; // driving: always the dashboard
   // Patched in place (not replaced) so the block under a finger stays the same element and taps land.
   patch($('#pg0'), dashView());
   patch($('#pg1'), S.moving ? '' : `<div class="dash">${topBar()}${todayView()}${pageDots()}</div>`);
+  patch($('#pg2'), S.moving ? '' : `<div class="dash">${topBar()}${weekView()}${pageDots()}</div>`);
+  patch($('#pg3'), S.moving ? '' : `<div class="dash">${topBar()}${carView()}${pageDots()}</div>`);
   if (!pager.dragging) pager.place(true);
 }
 
@@ -548,7 +583,7 @@ function gauge() {
       <text class="g-v" x="120" y="128" text-anchor="middle">${v}</text><text class="g-u" x="120" y="150" text-anchor="middle">km/h</text>
       <text class="g-n" x="48" y="186" text-anchor="middle">0</text><text class="g-n" x="192" y="186" text-anchor="middle">${max}</text></svg>
     <div class="g-sign${lim ? '' : ' dim'}">${limitSign(lim ?? '––')}</div>
-    ${S.over ? '<div class="g-warn">Slow down</div>' : S.road?.cameraAheadM >= 0 ? `<div class="g-warn">Camera ${Math.round(S.road.cameraAheadM)} m</div>` : ''}</div>`;
+    ${S.over ? '<div class="g-warn">Slow down</div>' : S.road?.cameraAheadM >= 0 ? `<div class="g-warn">Camera ${Math.round(S.road.cameraAheadM)} m</div>` : extras.breakDue ? '<div class="g-warn brk">☕ Time for a break</div>' : ''}</div>`;
 }
 // Smooth speedometer: the needle and number glide to the latest speed 60 times a second
 // instead of jumping once per GPS fix. Only the gauge's own elements are touched here.
@@ -623,13 +658,56 @@ function todayView() {
   const score = dk ? Math.round(ok.reduce((a, t) => a + t.score * t.distanceKm, 0) / dk) : null;
   const MAXD = 3, more = Math.max(0, list.length - MAXD);
   const rows = list.length ? list.slice(0, MAXD).map((t) => `<div class="drv"><span class="drv-t">${clock(new Date(t.start))}</span><div class="drv-m"><div class="ellip drv-ft">${esc(t.from || 'Start')} <span class="muted">→</span> ${esc(t.to || 'End')}</div>
-      <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
+      <div class="muted ellip">${km(t.distanceKm)} km · ${Math.round(t.totalMin)} min · ${rupees(fuelCost(t, settings).rupees)}${t.hardBrakes ? ` · ${t.hardBrakes} hard brake${t.hardBrakes === 1 ? '' : 's'}` : ''}</div></div>
       <span class="drv-s">${t.score >= 0 ? Math.round(t.score) : '–'}</span></div>`).join('') + (more ? `<div class="muted drv-more">+ ${more} earlier drive${more === 1 ? '' : 's'} today</div>` : '')
     : '<div class="muted drv-more">No drives saved today yet.</div>';
   return `<div class="today2"><div class="t-sd">${scoreDetail()}</div>
-    <div class="t-day"><div class="label">Today · ${dayText(S.now)}</div>
-      <div class="t-sum"><span><b>${score ?? '–'}</b> score</span><span><b>${km(kmT)}</b> km</span><span><b>${Math.round(minT)}</b> min</span><span><b>${list.length}</b> drive${list.length === 1 ? '' : 's'}</span></div>
+    <div class="t-day"><div class="label">Today · ${dayText(S.now)} · ${list.length} drive${list.length === 1 ? '' : 's'}</div>
+      <div class="t-sum"><span><b>${score ?? '–'}</b> score</span><span><b>${km(kmT)}</b> km</span><span><b>${Math.round(minT)}</b> min</span><span><b>${list.length ? rupees(fuelCost(list, settings).rupees) : '–'}</b> fuel</span></div>
       <div class="drvs">${rows}</div></div></div>`;
+}
+// ---------- Page 3: this week and records (recaps in Odo / Aximote style) ----------
+const fmtS = (v) => (v == null ? '–' : v.toFixed(1));
+function weekView() {
+  const w = weekStats(trips, S.now.getTime(), settings), r = records(trips, sprints.filter((x) => !x.demo || S.demo));
+  const max = Math.max(1, ...w.days.map((d) => d.km)), L = ['M', 'T', 'W', 'T', 'F', 'S', 'S'], todayI = (new Date(S.now).getDay() + 6) % 7;
+  const barsSvg = `<svg class="wk-bars" viewBox="0 0 140 64" preserveAspectRatio="none" aria-hidden="true">${w.days.map((d, i) => {
+    const h = d.km ? Math.max(3, d.km / max * 52) : 1.5;
+    return `<rect x="${i * 20 + 3}" y="${56 - h}" width="14" height="${h}" rx="2" fill="${d.future ? 'var(--panel2)' : i === todayI ? 'var(--accent)' : 'var(--muted)'}"${!d.future && i !== todayI ? ' opacity=".55"' : ''}/>`;
+  }).join('')}</svg>`;
+  const labels = `<div class="wk-lbl">${w.days.map((d, i) => `<span class="${i === todayI ? 'on' : ''}">${L[i]}<i>${d.km ? km(d.km) : ''}</i></span>`).join('')}</div>`;
+  const recRow = (lbl, val, sub) => `<div class="rc"><div class="label">${lbl}</div><b class="rc-v">${val}</b><div class="sub ellip">${sub}</div></div>`;
+  const d0 = new Date(w.from);
+  const last = sprints.find((x) => !x.demo || S.demo);
+  return `<div class="today2 wk2">
+    <div class="wk-l"><div class="label">This week · from Mon ${d0.getDate()} ${MONTHS[d0.getMonth()]}</div>
+      <div class="t-sum"><span><b>${km(w.km)}</b> km</span><span><b>${w.drives ? rupees(w.cost.rupees) : '–'}</b> fuel</span><span><b>${w.drives}</b> drive${w.drives === 1 ? '' : 's'}</span><span><b>${w.score ?? '–'}</b> score</span></div>
+      <div class="tile wk"><div class="wk-chart">${barsSvg}${labels}</div></div></div>
+    <div class="wk-r">
+      <div class="tile recs"><div class="label">Your records</div><div class="rc-grid">
+        ${recRow('Top speed', r.top ? `${Math.round(r.top.topKmh)}<span class="unit">km/h</span>` : '–', r.top ? dayText(new Date(r.top.start)) : 'no drives yet')}
+        ${recRow('Longest drive', r.long ? `${km(r.long.distanceKm)}<span class="unit">km</span>` : '–', r.long ? dayText(new Date(r.long.start)) : '–')}
+        ${recRow('Best score', r.score ? Math.round(r.score.score) : '–', r.score ? dayText(new Date(r.score.start)) : 'drives over 2 km')}
+        ${recRow('Best 0–100', r.sprint.t100 != null ? `${fmtS(r.sprint.t100)}<span class="unit">s</span>` : r.sprint.t60 != null ? `${fmtS(r.sprint.t60)}<span class="unit">s 0–60</span>` : '–', r.sprint.t100 != null && r.sprint.t60 != null ? `0–60 in ${fmtS(r.sprint.t60)} s` : 'timed by itself')}
+      </div></div>
+      <div class="tile spr"><div class="label">0–100 km/h timer${S.demo ? ' · <span class="demo">DEMO</span>' : ''}</div>
+        <div class="sub">${last ? `Last run: 0–60 in ${fmtS(last.t60)} s${last.t100 != null ? ` · 0–100 in ${fmtS(last.t100)} s` : ''}` : 'Stop fully, then pull away hard where it is safe and legal. Speedo times it from GPS by itself.'}</div></div>
+    </div></div>`;
+}
+
+// ---------- Page 4: the car (running costs, share my location) ----------
+function carView() {
+  const step = (key, label, val, unit, d) => `<div class="stp"><div class="stp-t"><div class="label">${label}</div><b>${val}<span class="unit">${unit}</span></b></div>
+    <button class="stp-b" data-act="step" data-key="${key}" data-v="${-d}" aria-label="Less">−</button><button class="stp-b" data-act="step" data-key="${key}" data-v="${d}" aria-label="More">+</button></div>`;
+  const w = weekStats(trips, S.now.getTime(), settings), c = w.cost;
+  const f = S.fix;
+  return `<div class="today2 car2">
+    <div class="tile cf"><div class="label">Fuel · this week ${w.drives ? rupees(c.rupees) : '₹0'}</div>
+      ${step('fuelPrice', 'Petrol', '₹' + (+settings.fuelPrice).toFixed(1), '/litre', 0.5)}${step('kmpl', 'Mileage', (+settings.kmpl).toFixed(1), 'km/l', 0.5)}</div>
+    <div class="tile cw"><div class="label">This week's running</div>
+      <div class="cw-st"><span><b>${c.litres.toFixed(1)}</b> litres</span><span><b>${c.co2Kg.toFixed(0)}</b> kg CO₂</span><span><b>${Math.round(c.idleMin)}</b> min idling · ${rupees(c.idleRupees)}</span></div>
+      <div class="cw-row"><span class="sub ellip">${f ? `${f.lat.toFixed(4)}, ${f.lon.toFixed(4)}` : 'Waiting for GPS…'}</span><button class="mini acc" data-act="shareLoc">Share my location</button></div></div>
+  </div>`;
 }
 function driveView() { return dashView(); }
 function topBar() {
@@ -638,7 +716,8 @@ function topBar() {
   return `<div class="topbar"><b class="brand">SPEEDO</b><div class="lights">${li(!!S.fix && !S.demo, S.demo, 'GPS')}${li(t.ok, t.state === 'cal', 'TILT')}${li(S.recording, false, 'REC')}</div>
     <span class="tb-r">${S.demo ? '<span class="demo">DEMO DATA</span>' : S.fix ? `±${Math.round(S.fix.accuracy ?? 0)} m` : 'GPS off'}</span></div>`;
 }
-const pageDots = () => `<div class="dots"><button class="${S.page ? '' : 'on'}" data-act="page" data-p="0" aria-label="Main page"></button><button class="${S.page ? 'on' : ''}" data-act="page" data-p="1" aria-label="Today's drives"></button></div>`;
+const PAGE_NAMES = ['Main page', "Today's drives", 'This week', 'Car'];
+const pageDots = () => `<div class="dots">${PAGE_NAMES.map((n, i) => `<button class="${S.page === i ? 'on' : ''}" data-act="page" data-p="${i}" aria-label="${n}"></button>`).join('')}</div>`;
 // ---------- Swiping between the two pages: the page follows the finger, then glides into place ----------
 const pager = {
   dragging: false, x0: 0, y0: 0, t0: 0, dx: 0, decided: false, shown: -1,
@@ -646,7 +725,7 @@ const pager = {
     const t = $('#track'); if (!t) return;
     if (this.shown === S.page && !animate) return;
     t.style.transition = animate && this.shown !== -1 ? 'transform .38s cubic-bezier(.22,.9,.3,1)' : 'none';
-    t.style.transform = `translate3d(${-S.page * 50}%,0,0)`;
+    t.style.transform = `translate3d(${-S.page * 100 / PAGES}%,0,0)`;
     this.shown = S.page;
   },
   down(e) {
@@ -663,10 +742,10 @@ const pager = {
     }
     const w = $('#pager').clientWidth || 1;
     let d = dx;
-    if ((S.page === 0 && d > 0) || (S.page === 1 && d < 0)) d /= 3; // gentle stretch at the ends
+    if ((S.page === 0 && d > 0) || (S.page === PAGES - 1 && d < 0)) d /= 3; // gentle stretch at the ends
     this.dx = dx;
     const t = $('#track'); t.style.transition = 'none';
-    t.style.transform = `translate3d(${(-S.page * w + d) / (2 * w) * 100}%,0,0)`;
+    t.style.transform = `translate3d(${(-S.page * w + d) / (PAGES * w) * 100}%,0,0)`;
   },
   up() {
     if (!this.active) return;
@@ -674,8 +753,8 @@ const pager = {
     if (!this.dragging) return;
     this.dragging = false; this.suppressClick = true; setTimeout(() => { this.suppressClick = false; }, 50);
     const w = $('#pager').clientWidth || 1, v = this.dx / Math.max(1, performance.now() - this.t0);
-    if ((this.dx < -w * 0.22 || v < -0.4) && S.page === 0) S.page = 1;
-    else if ((this.dx > w * 0.22 || v > 0.4) && S.page === 1) S.page = 0;
+    if ((this.dx < -w * 0.22 || v < -0.4) && S.page < PAGES - 1) S.page++;
+    else if ((this.dx > w * 0.22 || v > 0.4) && S.page > 0) S.page--;
     this.shown = -2; this.place(true); render();
   },
 };
@@ -847,7 +926,7 @@ function settingsView() {
       <input class="field" data-gh="repo" value="${esc(S.gh.repo)}" placeholder="owner/repository"><input class="field" data-gh="token" type="password" value="${esc(S.gh.token)}" placeholder="Token" style="margin-top:8px"></div>
     ${sw('blur', 'Blur locations (about 1 km)', 'Rounds coordinates in the log and leaves the route out of trip reports.')}
     <div class="card set"><div class="row" style="flex-wrap:wrap"><button class="primary" data-act="ghLog">Send the app log</button><button class="secondary" data-act="ghTrip">Send the selected drive</button><button class="secondary" data-act="saveLog">Save the log as a file</button><button class="secondary danger" data-act="clearLog">Clear the log</button></div><p>${log.items.length} log lines</p></div>`;
-  else body = `<div class="card set"><h3>Speedo Car for iPhone (web) 0.2</h3><p>Same engine as the Android head unit and the iOS app: routing guidance, car logic, driver score and trip insights are the shared Kotlin core, compiled to JavaScript. Routes by OSRM and places by Photon on OpenStreetMap; speed limits from OpenStreetMap; weather from Open-Meteo. Tilt, events and distance windows come from the earlier Speedo web app. GPL-3.0-or-later.</p></div>
+  else body = `<div class="card set"><h3>Speedo Car for iPhone (web) 0.3</h3><p>Same engine as the Android head unit and the iOS app: routing guidance, car logic, driver score and trip insights are the shared Kotlin core, compiled to JavaScript. Routes by OSRM and places by Photon on OpenStreetMap; speed limits from OpenStreetMap; weather from Open-Meteo. Tilt, events and distance windows come from the earlier Speedo web app. GPL-3.0-or-later.</p></div>
     <div class="card set"><h3>Good to know</h3><p>No map and no music controls, by design. While you drive there is nothing to tap; menus come back after 15 seconds stopped. As a web app, Speedo only tracks while it's open on screen. Add it to the Home Screen (Share → Add to Home Screen) so it opens full screen like an app.</p></div>`;
   return `<div class="col set-nav" style="width:min(230px,30%)"><div class="title">Settings</div><div class="list" style="gap:6px">${SECTIONS.map((x) => `<button class="navbtn${x === s ? ' on' : ''}" data-act="section" data-s="${x}">${x}</button>`).join('')}</div></div>
     <div class="col grow list" style="gap:12px">${body}</div>`;
@@ -892,6 +971,18 @@ async function onAct(b, e) {
   voice.unlock(); wake.request(); chime.unlock();
   const a = b.dataset.act;
   switch (a) {
+    case 'step': {
+      const k = b.dataset.key, lim = { fuelPrice: [50, 200], kmpl: [5, 40] }[k] || [0, 1e9];
+      settings[k] = Math.round(Math.min(lim[1], Math.max(lim[0], (+settings[k] || 0) + +b.dataset.v)) * 10) / 10; saveSettings(); render(); break;
+    }
+    case 'shareLoc': {
+      const f = S.fix || store.get('lastFix', null);
+      if (!f) { show('Waiting for GPS…'); break; }
+      const url = mapsLink(f, 'My location');
+      if (navigator.share) { try { await navigator.share({ title: 'My location', text: 'Here is where I am:', url }); } catch {} }
+      else { try { await navigator.clipboard.writeText(url); show('Location link copied'); } catch { show(url); } }
+      break;
+    }
     case 'remove': { const k = b.dataset.key; if (k === 'home') places.home = null; else if (k === 'work') places.work = null; else if (k.startsWith('fav')) places.favourites.splice(+k.slice(3), 1); else places.recents.splice(+k.slice(3), 1); syncPlaces(); render(); break; }
     case 'voice': settings.voiceOn = !settings.voiceOn; saveSettings(); render(); break;
     case 'page': if (pager.suppressClick) break; S.page = +b.dataset.p; pager.place(true); render(); break;
@@ -937,7 +1028,7 @@ async function onAct(b, e) {
           const t = trips.find((x) => x.id === S.selectedTrip) || shownTrips()[0];
           if (!t) throw new Error('No drive selected');
           const pts = await db.get(t.id);
-          const report = { app: 'Speedo Car web 0.2', exportedAt: new Date().toISOString(), trip: t, events: tripEvents(pts), route: settings.blur ? undefined : pts.map((p) => ({ t: new Date(p[0]).toISOString(), lat: p[1], lon: p[2], kmh: p[3] })) };
+          const report = { app: 'Speedo Car web 0.3', exportedAt: new Date().toISOString(), trip: t, events: tripEvents(pts), route: settings.blur ? undefined : pts.map((p) => ({ t: new Date(p[0]).toISOString(), lat: p[1], lon: p[2], kmh: p[3] })) };
           await sendToGitHub(S.gh.repo, S.gh.token, `reports/speedo-trip-${new Date(t.start).toISOString().replace(/[:.]/g, '-')}.json`, JSON.stringify(report, null, 1), 'Speedo trip report');
         }
         show('Sent to GitHub');
@@ -1027,7 +1118,7 @@ function boot() {
   if (p('set')) for (const kv of p('set').split(',')) { const [k, v] = kv.split(':'); settings[k] = v === 'true' ? true : v === 'false' ? false : /^-?\d+$/.test(v) ? +v : v; }
 
   if (p('screen')) S.screen = p('screen');
-  if (p('page')) S.page = +p('page') || 0;
+  if (p('page')) S.page = Math.min(PAGES - 1, +p('page') || 0);
   if (p('settings')) S.settingsSection = p('settings');
   tilt.init();
   setInterval(() => {

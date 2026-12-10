@@ -54,7 +54,7 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
   }
   // 5. Layout: nothing overlaps or spills out of its card, in portrait and landscape, on both pages.
   for (const [name, vp] of [['portrait', { width: 393, height: 659 }], ['portrait-tall', { width: 393, height: 852 }], ['landscape', { width: 852, height: 340 }], ['small-phone', { width: 375, height: 553 }], ['safari-bars', { width: 393, height: 740 }]]) {
-    for (const page of [0, 1]) {
+    for (const page of [0, 1, 2, 3]) {
       const ctx = await b.newContext({ viewport: vp, geolocation: { ...home, accuracy: 17 }, permissions: ['geolocation'] });
       const p = await ctx.newPage(); await p.goto(base + `?nostart&page=${page}`); await p.waitForTimeout(1500);
       const bad = await p.evaluate(() => {
@@ -114,6 +114,29 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     check(Math.abs(await tx()) < 2, 'swipe right goes back to page 1');
     check(p.errs.length === 0, 'no script errors (swipe)', p.errs.join(' | '));
     await p.context().close();
+  }
+  // 7. New pages: this week, the car; costs; the 0-100 timer.
+  {
+    const p = await newPage('?nostart&demo=trips&page=1');
+    check(/fuel/i.test(await p.locator('#pg1 .t-sum').innerText()), 'today has a fuel cost block');
+    check(/₹\d/.test(await p.locator('#pg3 .cf > .label').innerText()), 'car page shows this week\'s fuel cost in rupees');
+    const wk = await p.locator('#pg2').innerText();
+    check(/This week/i.test(wk) && /Your records/i.test(wk) && /Top speed/i.test(wk), 'page 3 shows this week and records');
+    check(await p.locator('#pg2 .wk-bars rect').count() === 7, 'week has a bar for each day');
+    const car = () => p.locator('#pg3 .cf').innerText();
+    check(/₹103\.0/.test(await car()), 'car page shows the petrol price');
+    await p.click('#pg1 .dots button >> nth=3'); await p.waitForTimeout(600);
+    await p.click('#pg3 .stp-b[data-key="fuelPrice"][data-v="0.5"]'); await p.waitForTimeout(400);
+    check(/₹103\.5/.test(await car()), 'tapping + raises the petrol price', await car());
+    check(/kg CO₂/.test(await p.locator('#pg3 .cw').innerText()) && await p.locator('#pg3 [data-act="shareLoc"]').count() === 1, 'car page shows litres, CO₂, idling and Share my location');
+    check(p.errs.length === 0, 'no script errors (new pages)', p.errs.join(' | '));
+    await p.context().close();
+    const q = await newPage('?nostart&practice=launch');
+    await q.waitForTimeout(9000);
+    const sp = await q.evaluate(() => JSON.parse(localStorage.getItem('speedocar.sprints') || '[]'));
+    check(sp.length > 0 && sp[0].t100 > 5 && sp[0].t100 < 25, '0-100 timer catches a launch by itself', JSON.stringify(sp[0]));
+    check(q.errs.length === 0, 'no script errors (0-100)', q.errs.join(' | '));
+    await q.context().close();
   }
   // 4a. Driving off WITHOUT pressing Start: nothing is recorded (Start / Stop only).
   {
