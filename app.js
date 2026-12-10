@@ -397,6 +397,7 @@ const demo = {
   },
   practiceTarget() {
     const t = this.ticks;
+    if (t > 222) return 0; // the run ends parked, so the speedometer doesn't stay stuck at the last speed
     if (this.profile === 'highway') return t < 15 ? 60 : 92 + 14 * Math.sin(t / 14);
     if (this.profile === 'stopgo') return (t % 40) < 12 ? 0 : 16 + 6 * Math.sin(t / 3);
     return (t % 70) > 58 ? 0 : 38 + 12 * Math.sin(t / 8); // city
@@ -584,7 +585,7 @@ function scoreTile() {
   const col = v == null ? '' : v >= 85 ? 'good' : v >= 65 ? '' : 'bad';
   const nxt = liveScore.nextClock();
   const sub = live ? (v == null ? (nxt ? `first at ${nxt}` : 'starting') : `${esc(liveScore.label)}${nxt ? ` · next ${nxt}` : ''}`) : v == null ? 'none yet' : 'details →';
-  return `<div class="tile sc"><div class="label">AI score</div><div class="big ${col}">${v ?? '–'}</div><div class="sub ellip">${label.toLowerCase()} · ${sub}</div></div>`;
+  return `<div class="tile sc"${!S.moving && v != null ? ' role="button" data-act="page" data-p="1"' : ''}><div class="label">AI score</div><div class="big ${col}">${v ?? '–'}</div><div class="sub ellip">${label.toLowerCase()} · ${sub}</div></div>`;
 }
 function dashView() {
   return `<div class="dash">${topBar()}<div class="dgrid2">
