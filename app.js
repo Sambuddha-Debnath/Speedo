@@ -213,23 +213,39 @@ const liveScore = {
 };
 
 // ---------- Hands-off while driving ----------
-// Above 10 km/h every screen gives way to one big glance screen with nothing to tap.
+// Above 10 km/h (two GPS fixes in a row) every screen gives way to one big glance screen with nothing to tap.
 // It returns to normal after 15 s below 3 km/h (traffic lights don't bring the buttons back).
+// Timed by the phone's own clock, not GPS timestamps (iPhones can repeat or skew them), and also checked
+// every second without a fix: parked iPhones often stop sending GPS updates, which used to leave the
+// screen locked with nothing tappable and no swiping.
 const driving = {
-  slowSince: 0,
+  slowSince: 0, fixAt: 0, fastFixes: 0,
+  // Locks only on GPS speed (never the motion sensor, which a phone picked up in the hand can fool)
+  // and only after two fixes in a row at 10 km/h or more, so a GPS jump while standing still doesn't lock.
   onFix(f) {
-    const v = speedKmh();
-    if (!S.moving && v >= 10) {
+    this.fixAt = Date.now();
+    const g = f.speedKmh ?? 0;
+    this.fastFixes = g >= 10 ? this.fastFixes + 1 : 0;
+    this.check(S.demo ? f.time : Date.now(), g);
+  },
+  tick() {
+    if (!S.moving || S.demo) return;
+    if (Date.now() - this.fixAt > 5000) { this.check(Date.now(), 0); if (!S.moving) render(); }
+  },
+  check(now, vOverride) {
+    const v = vOverride ?? speedKmh();
+    if (!S.moving && v >= 10 && this.fastFixes >= 2) {
       S.moving = true; S.menuOpen = false; this.slowSince = 0;
       closeSearch(); drawMenu();
     } else if (S.moving) {
       if (v >= 3) this.slowSince = 0;
-      else if (!this.slowSince) this.slowSince = f.time;
-      else if (f.time - this.slowSince > 15000) { S.moving = false; this.slowSince = 0; }
+      else if (!this.slowSince) this.slowSince = now;
+      else if (now - this.slowSince > 15000) { S.moving = false; this.slowSince = 0; }
     }
     document.body.classList.toggle('moving', !!S.moving);
   },
 };
+setInterval(() => driving.tick(), 1000);
 function gMeter(big = true) {
   const a = motion.a, fs = big ? 'clamp(56px,20vh,92px)' : 'clamp(30px,9vh,40px)';
   const word = a > 0.3 ? 'Speeding up' : a < -0.3 ? 'Braking' : 'Steady';
