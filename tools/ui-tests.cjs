@@ -138,6 +138,29 @@ const north = (m) => ({ latitude: home.latitude + m / 111320, longitude: home.lo
     check(q.errs.length === 0, 'no script errors (0-100)', q.errs.join(' | '));
     await q.context().close();
   }
+  // 4c. Standing still: a GPS jump and the phone being picked up never lock the screen.
+  {
+    const p = await newPage();
+    await p.context().setGeolocation({ ...north(0), accuracy: 5 }); await p.waitForTimeout(1000);
+    await p.context().setGeolocation({ ...north(25), accuracy: 5 }); await p.waitForTimeout(1000); // one 25 m jump
+    await p.context().setGeolocation({ ...north(25), accuracy: 5 }); await p.waitForTimeout(1000);
+    check(!(await p.evaluate(() => document.body.classList.contains('moving'))), 'a single GPS jump while standing still does not lock the screen');
+    await p.click('button.recbtn'); await p.waitForTimeout(400);
+    check(await recOn(p), 'Start still works after a GPS jump');
+    await p.context().close();
+  }
+  // 4b. Parked after a drive and the iPhone stops sending GPS: the screen unlocks again (taps and swipes work).
+  {
+    const p = await newPage();
+    for (let i = 0; i < 10; i++) { await p.context().setGeolocation({ ...north(i * 12), accuracy: 5 }); await p.waitForTimeout(1000); }
+    check(await p.evaluate(() => document.body.classList.contains('moving')), 'driving locks the screen');
+    await p.waitForTimeout(23000); // no more GPS updates
+    check(!(await p.evaluate(() => document.body.classList.contains('moving'))), 'no GPS for 20 s after stopping unlocks the screen');
+    await p.click('button.recbtn'); await p.waitForTimeout(500);
+    check(await recOn(p), 'Start can be tapped again after the unlock');
+    check(p.errs.length === 0, 'no script errors (GPS goes quiet)', p.errs.join(' | '));
+    await p.context().close();
+  }
   // 4a. Driving off WITHOUT pressing Start: nothing is recorded (Start / Stop only).
   {
     const p = await newPage();
