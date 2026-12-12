@@ -133,7 +133,7 @@ function startGps() {
       course: c.heading != null && c.heading >= 0 && !Number.isNaN(c.heading) ? c.heading : null,
       altitude: c.altitude ?? null, accuracy: c.accuracy ?? null, time: p.timestamp || Date.now(),
     });
-  }, (e) => { if (e.code === 1) { S.locationDenied = true; render(); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  }, (e) => { log.add('gpsError', { code: e.code, msg: String(e.message || '') }); if (e.code === 1) { S.locationDenied = true; render(); } }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
 }
 
 function onFix(f) {
@@ -235,12 +235,12 @@ const driving = {
   check(now, vOverride) {
     const v = vOverride ?? speedKmh();
     if (!S.moving && v >= 10 && this.fastFixes >= 2) {
-      S.moving = true; S.menuOpen = false; this.slowSince = 0;
+      S.moving = true; S.menuOpen = false; this.slowSince = 0; log.add('lock', { on: true, v: Math.round(v) });
       closeSearch(); drawMenu();
     } else if (S.moving) {
       if (v >= 3) this.slowSince = 0;
       else if (!this.slowSince) this.slowSince = now;
-      else if (now - this.slowSince > 15000) { S.moving = false; this.slowSince = 0; }
+      else if (now - this.slowSince > 15000) { S.moving = false; this.slowSince = 0; log.add('lock', { on: false }); }
     }
     document.body.classList.toggle('moving', !!S.moving);
   },
@@ -680,7 +680,8 @@ function todayView() {
   return `<div class="today2"><div class="t-sd">${scoreDetail()}</div>
     <div class="t-day"><div class="label">Today · ${dayText(S.now)} · ${list.length} drive${list.length === 1 ? '' : 's'}</div>
       <div class="t-sum"><span><b>${score ?? '–'}</b> score</span><span><b>${km(kmT)}</b> km</span><span><b>${Math.round(minT)}</b> min</span><span><b>${list.length ? rupees(fuelCost(list, settings).rupees) : '–'}</b> fuel</span></div>
-      <div class="drvs">${rows}</div></div></div>`;
+      <div class="drvs">${rows}</div>
+      <button class="secondary" style="margin-top:10px;padding:8px 12px" data-act="driveReport">Send drive report</button></div></div>`;
 }
 // ---------- Page 3: this week and records (recaps in Odo / Aximote style) ----------
 const fmtS = (v) => (v == null ? '–' : v.toFixed(1));
@@ -1034,6 +1035,18 @@ async function onAct(b, e) {
       break;
     }
     case 'importClassic': await importClassic(true); break;
+    case 'driveReport': {
+      const since = Date.now() - 48 * 3600e3, drives = [];
+      for (const t of trips.filter((x) => x.start >= since)) drives.push({ ...t, points: await db.get(t.id) });
+      const report = {
+        app: 'Speedo Car web 0.3', kind: 'drive-report', exportedAt: new Date().toISOString(), userAgent: navigator.userAgent,
+        screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio, standalone: !!navigator.standalone || matchMedia('(display-mode: standalone)').matches },
+        settings, pointFields: ['time', 'lat', 'lon', 'speedKmh', 'courseDeg', 'accuracyM', 'altitudeM', 'limitKmh'],
+        drives, unsaved: S.recording ? tripRec.points : [], log: log.items.filter((e) => e.t >= since),
+      };
+      await saveFile(`speedo-drive-report-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`, JSON.stringify(report), 'application/json');
+      break;
+    }
     case 'saveLog': await saveFile(`speedo-log-${new Date().toISOString().slice(0, 10)}.txt`, log.text(settings.blur), 'text/plain'); break;
     case 'clearLog': log.clear(); render(); break;
     case 'ghLog': case 'ghTrip': {
@@ -1090,7 +1103,7 @@ const wake = {
   },
 };
 setInterval(() => wake.request(), 15000);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake.request(); });
+document.addEventListener('visibilitychange', () => { log.add('visible', { on: document.visibilityState === 'visible', rec: !!S.recording }); if (document.visibilityState === 'visible') wake.request(); });
 
 // ---------- Start ----------
 setInterval(() => { if (!S.fix || S.demo === false) { S.now = new Date(); render(); } }, 10000);
